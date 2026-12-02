@@ -1,32 +1,72 @@
 # 中枢（hub）
 
-跑在 Cloudflare Worker 上的小服务器，存锁机状态和汇报记录，对外提供两样东西：
+Latch 的服务器：一个 Node 程序，数据存在一个 SQLite 文件里。它保存每个用户的锁机状态和最近 24 小时的记录，状态一变就推送给手机。所有用户共用一个实例，官方实例在 `https://api.latchmcp.cn`。
 
-- **MCP 连接器** `https://<worker>/mcp`：加到 claude.ai「设置 → 连接器 → 添加自定义连接器」，在「Request headers」里填 `Authorization` = `Bearer <MCP_TOKEN>`。网页、手机 App、Claude Code 里的 Claude 都能调用。
-- **手机接口** `/api/state`、`/api/device`：iPhone App 用 `Authorization: Bearer <APP_TOKEN>` 访问。
+对外提供：
 
-其他路径一律 404。设计考量见 [设计文档](../docs/superpowers/specs/2026-11-28-claude-lock-design.md)。
+| 路径 | 钥匙 | 作用 |
+|---|---|---|
+| `/mcp` | AI 钥匙，`Authorization: Bearer <AI 钥匙>` | 给 AI 用的 MCP 入口 |
+| `/mcp/<AI 钥匙>` | 钥匙在路径里 | 同上，给不能自定义请求头的客户端 |
+| `POST /api/register` | 无 | 新建用户，返回手机钥匙和 AI 钥匙 |
+| `GET /api/state` | 手机钥匙或 AI 钥匙 | 当前状态和最近 24 小时的记录 |
+| `POST /api/device` | 手机钥匙 | 登记推送地址、推送环境和时区 |
+| `POST /api/reset-ai-key` | 手机钥匙 | 换一把 AI 钥匙，旧的立即失效 |
+| `GET /privacy` | 无 | 隐私政策 |
 
-## 常用命令
+钥匙不对、路径不对、方法不对，一律返回 404，不返回 401：部分 MCP 客户端收到 401 会以为要走 OAuth 登录。
 
-| 命令 | 作用 |
-|---|---|
-| `npm test` | 跑单测（Node 24 直接运行 TypeScript） |
-| `npm run typecheck` | 生成 Workers 类型并做类型检查 |
-| `npx wrangler dev` | 本地运行（密钥放 `.dev.vars`；本地发不了 APNs 推送） |
-| `npm run deploy` | 部署到线上 |
+## 本机运行
 
-## 从零部署
+需要 Node 24 或更新的版本（直接运行 TypeScript，数据库用 Node 自带的 `node:sqlite`）。
 
 ```bash
 npm install
-npx wrangler d1 create connect-hub        # 把输出的 database_id 填进 wrangler.jsonc
-npm run db:init                           # 建表
-npm run deploy
-openssl rand -hex 24 | npx wrangler secret put MCP_TOKEN
-openssl rand -hex 24 | npx wrangler secret put APP_TOKEN
+npm start          # 监听 8787 端口，数据库写到当前目录的 latch.db
 ```
 
-实际使用的密钥和连接器地址记在本目录的 `hub-secrets.local`（不进 git）。
+要改端口、数据库位置或配置推送，把 `.env.example` 复制成 `.env` 再填。不配 APNs 时一切照常，只是 AI 改了状态后不推送，手机下次打开 App 时同步。
 
-推送需要的密钥等开发者账号下来后再设：`APNS_KEY`（.p8 文件内容）、`APNS_KEY_ID`、`APNS_TEAM_ID`、`APNS_TOPIC`（App 的 bundle id）。没设之前，工具照常改状态，只是会提示「手机推送失败」。
+要让局域网里的手机连，在 `.env` 里设 `HOST=0.0.0.0`，手机连 `http://<电脑名>.local:8787`（电脑名在 系统设置 → 通用 → 共享 → 本地主机名）。
+
+## 部署
+
+服务器上需要 Node 24+（装在 `/usr/bin/node`）和 Caddy。Caddy 负责 HTTPS 和证书续期，把请求转给本机端口。
+
+```bash
+git clone <仓库地址> /opt/latch-mcp
+cd /opt/latch-mcp/hub
+npm ci --omit=dev
+cp .env.example .env              # 填 APNs 配置；.p8 私钥放在 /etc/latch/ 下，只让 latch 用户能读
+useradd -r latch
+cp deploy/latch-hub.service /etc/systemd/system/
+systemctl daemon-reload && systemctl enable --now latch-hub
+```
+
+再把 `deploy/Caddyfile` 的内容并进 `/etc/caddy/Caddyfile`，`systemctl reload caddy`。
+
+更新：`git pull`，然后 `systemctl restart latch-hub`。
+
+数据库在 `/var/lib/latch/latch.db`，备份这一个文件即可。中枢每小时清理一次（启动时也跑一次）：删掉 24 小时前的记录，以及 90 天没联系过中枢的用户。
+
+注册限流按 IP 计数。只有请求来自本机（也就是经过 Caddy）时，中枢才信 `X-Forwarded-For` 里的地址；有人绕过 Caddy 直连端口时按他的真实地址算。
+
+## 配置
+
+| 环境变量 | 默认值 | 说明 |
+|---|---|---|
+| `HOST` | `127.0.0.1` | 监听地址；本机开发给局域网里的手机连时设 `0.0.0.0` |
+| `PORT` | `8787` | 监听端口 |
+| `DB_PATH` | `latch.db` | SQLite 文件路径 |
+| `APNS_KEY_PATH` / `APNS_KEY` | 无 | `.p8` 私钥的路径，或直接放内容，二选一 |
+| `APNS_KEY_ID` | 无 | 私钥的 Key ID |
+| `APNS_TEAM_ID` | 无 | 开发者账号的 Team ID |
+| `APNS_TOPIC` | 无 | App 的 bundle id |
+
+## 命令
+
+| 命令 | 作用 |
+|---|---|
+| `npm start` | 启动中枢（有 `.env` 就读） |
+| `npm test` | 跑测试 |
+| `npm run typecheck` | 类型检查 |

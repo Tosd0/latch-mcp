@@ -1,0 +1,6 @@
+# Caddy 自动申请和续期 HTTPS 证书，把请求转给本机的中枢。
+# 端口要和 .env 里的 PORT 一致。
+
+api.latchmcp.cn {
+	reverse_proxy 127.0.0.1:8787
+}

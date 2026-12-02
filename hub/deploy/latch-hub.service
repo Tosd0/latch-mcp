@@ -1,0 +1,25 @@
+# 放到 /etc/systemd/system/latch-hub.service，然后：
+#   systemctl daemon-reload && systemctl enable --now latch-hub
+# 假设代码在 /opt/latch-mcp，运行用户 latch 已建好（useradd -r latch），.env 放在 hub/ 下。
+
+[Unit]
+Description=Latch hub
+After=network.target
+
+[Service]
+User=latch
+WorkingDirectory=/opt/latch-mcp/hub
+ExecStart=/usr/bin/node --env-file=.env src/main.ts
+# 数据库放在 systemd 管的状态目录 /var/lib/latch 里；这里设的值优先于 .env。
+StateDirectory=latch
+Environment=DB_PATH=/var/lib/latch/latch.db
+Restart=on-failure
+RestartSec=3
+
+NoNewPrivileges=true
+ProtectSystem=strict
+ProtectHome=true
+PrivateTmp=true
+
+[Install]
+WantedBy=multi-user.target

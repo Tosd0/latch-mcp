@@ -15,8 +15,24 @@ export const EMPTY_STATE: State = { version: 0, lock: null, break: null, allowed
 // 系统上限 50 个例外域名，留一个给 localhost（App 内部加载本地网页要用）。
 export const MAX_SITES = 49;
 
-/** 一次修改的结果：新状态、写进记录表的一行、推送到手机的文案。 */
-export type Change = { state: State; logKind: string; logText: string; notice: string };
+// 锁定最远能排到多久以后。
+export const MAX_LOCK_DAYS = 366;
+// 备注和理由会同时出现在推送的 state 和 log 里，中文一个字 3 字节，太长会顶破 APNs 的 4 KB 上限。
+export const MAX_NOTE = 200;
+
+/** 一条记录。text 只放语言无关的原始内容（备注、理由、汇报原文、域名），由手机按系统语言拼成句子。 */
+export type LogEntry = {
+  at: string;
+  kind: 'report' | 'lock' | 'break' | 'end' | 'sites';
+  text: string;
+  until?: string;
+};
+
+/** 推送文字：手机按 loc-key 查本地化模板，把 loc-args 填进去。 */
+export type PushText = { key: string; args: string[] };
+
+/** 一次修改的结果：新状态、写进记录表的一条、推送文字、给 AI 看的一句话。 */
+export type Change = { state: State; log: LogEntry; push: PushText; summary: string };
 
 export class InputError extends Error {}
 
@@ -33,7 +49,7 @@ export function isLocked(s: State, now: Date): boolean {
 export function parseInstant(input: string, field: string): Date {
   const ms = /(Z|[+-]\d{2}:\d{2})$/i.test(input.trim()) ? Date.parse(input) : NaN;
   if (Number.isNaN(ms)) {
-    throw new InputError(`${field} 需要带时区偏移的 ISO 8601 时间，例如 2026-11-28T23:00:00+09:00，收到的是「${input}」`);
+    throw new InputError(`${field} must be an ISO 8601 time with a UTC offset, e.g. 2026-11-28T23:00:00+09:00; got "${input}"`);
   }
   return new Date(ms);
 }
@@ -44,76 +60,83 @@ export function lock(
   now: Date,
   tz: string,
 ): Change {
-  // 用户习惯说「锁 45 分钟」，所以优先用 minutes，省得 Claude 自己做时间换算。
+  // 用户习惯说「锁 45 分钟」，所以优先用 minutes，省得 AI 自己做时间换算。
   if ((args.minutes === undefined) === (args.until === undefined)) {
-    throw new InputError('minutes 和 until 必须且只能给一个');
+    throw new InputError('Give exactly one of minutes or until');
   }
   if (args.minutes !== undefined && (!Number.isInteger(args.minutes) || args.minutes <= 0)) {
-    throw new InputError('minutes 必须是正整数');
+    throw new InputError('minutes must be a positive integer');
   }
   const from = args.from ? parseInstant(args.from, 'from') : now;
   const until = args.minutes !== undefined
     ? new Date(from.getTime() + args.minutes * 60_000)
     : parseInstant(args.until as string, 'until');
   if (until.getTime() <= Math.max(now.getTime(), from.getTime())) {
-    throw new InputError('until 必须晚于现在，也晚于 from');
+    throw new InputError('until must be later than now and later than from');
+  }
+  // 超大的时间会存成 +192159-… 这种六位年份，手机解析不了，就再也同步不上；用 !(≤) 顺带挡住溢出成 NaN 的情况。
+  const limit = now.getTime() + MAX_LOCK_DAYS * 86400_000;
+  if (!(until.getTime() <= limit)) {
+    throw new InputError(`A lock can end at most ${MAX_LOCK_DAYS} days from now`);
   }
   const note = args.note?.trim() || undefined;
   const startsLater = from.getTime() > now.getTime();
+  const end = clock(until, now, tz);
   return {
     // 新锁定覆盖旧锁定，并清掉通融：重新锁上就是要立刻生效。
     state: { ...s, version: s.version + 1, lock: { from: from.toISOString(), until: until.toISOString(), note }, break: null },
-    logKind: 'lock',
-    logText: `锁定 ${localIso(from, tz)} 至 ${localIso(until, tz)}${note ? `：${note}` : ''}`,
-    notice: startsLater
-      ? `${clock(from, now, tz)} 开始锁，到 ${clock(until, now, tz)}`
+    log: { at: now.toISOString(), kind: 'lock', text: note ?? '', until: until.toISOString() },
+    push: startsLater
+      ? { key: 'lock.scheduled', args: [clock(from, now, tz), end] }
       : args.minutes !== undefined
-        ? `锁 ${args.minutes} 分钟，到 ${clock(until, now, tz)}`
-        : `锁到 ${clock(until, now, tz)}`,
+        ? { key: 'lock.minutes', args: [String(args.minutes), end] }
+        : { key: 'lock.until', args: [end] },
+    summary: startsLater ? `Lock scheduled from ${clock(from, now, tz)} to ${end}` : `Locked until ${end}`,
   };
 }
 
 export function grantBreak(s: State, args: { minutes: number; reason: string }, now: Date, tz: string): Change {
   const t = now.getTime();
   if (!s.lock || t < Date.parse(s.lock.from) || t >= Date.parse(s.lock.until)) {
-    throw new InputError('现在不在锁定时间段内，不需要通融');
+    throw new InputError('Not inside a lock period, so there is nothing to grant a break from');
   }
-  if (!Number.isInteger(args.minutes) || args.minutes <= 0) throw new InputError('minutes 必须是正整数');
+  if (!Number.isInteger(args.minutes) || args.minutes <= 0) throw new InputError('minutes must be a positive integer');
   const reason = args.reason.trim();
-  if (!reason) throw new InputError('通融必须写理由');
+  if (!reason) throw new InputError('A break needs a reason');
   const until = new Date(Math.min(t + args.minutes * 60_000, Date.parse(s.lock.until)));
+  const end = clock(until, now, tz);
   return {
     state: { ...s, version: s.version + 1, break: { until: until.toISOString(), reason } },
-    logKind: 'break',
-    logText: `通融 ${args.minutes} 分钟（到 ${localIso(until, tz)}）：${reason}`,
-    notice: `通融到 ${clock(until, now, tz)}`,
+    log: { at: now.toISOString(), kind: 'break', text: reason, until: until.toISOString() },
+    push: { key: 'break.until', args: [end] },
+    summary: `Break granted until ${end}`,
   };
 }
 
 export function endLock(s: State, args: { reason: string }, now: Date): Change {
-  if (!s.lock || now.getTime() >= Date.parse(s.lock.until)) throw new InputError('现在没有锁定');
+  if (!s.lock || now.getTime() >= Date.parse(s.lock.until)) throw new InputError('There is no lock to end');
   const reason = args.reason.trim();
-  if (!reason) throw new InputError('提前解锁必须写理由');
+  if (!reason) throw new InputError('Ending a lock early needs a reason');
   return {
     state: { ...s, version: s.version + 1, lock: null, break: null },
-    logKind: 'end',
-    logText: `提前解锁：${reason}`,
-    notice: '已解锁',
+    log: { at: now.toISOString(), kind: 'end', text: reason },
+    push: { key: 'lock.ended', args: [] },
+    summary: 'Lock ended',
   };
 }
 
 const DOMAIN = /^(?=.{1,253}$)([a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?\.)+[a-z]{2,63}$/;
 
-export function setAllowedSites(s: State, args: { domains: string[] }): Change {
+export function setAllowedSites(s: State, args: { domains: string[] }, now: Date): Change {
   const domains = [...new Set(args.domains.map((d) => d.trim().toLowerCase()))].filter(Boolean);
   const bad = domains.filter((d) => !DOMAIN.test(d));
-  if (bad.length) throw new InputError(`只接受裸域名（不带 https:// 和路径），这些不合格：${bad.join(', ')}`);
-  if (domains.length > MAX_SITES) throw new InputError(`白名单网站最多 ${MAX_SITES} 个，收到 ${domains.length} 个`);
+  if (bad.length) throw new InputError(`Only bare domains are accepted (no https:// and no path); invalid: ${bad.join(', ')}`);
+  if (domains.length > MAX_SITES) throw new InputError(`At most ${MAX_SITES} allowed sites; got ${domains.length}`);
   return {
     state: { ...s, version: s.version + 1, allowedSites: domains },
-    logKind: 'sites',
-    logText: `白名单网站：${domains.join(', ') || '（空）'}`,
-    notice: '白名单网站已更新',
+    log: { at: now.toISOString(), kind: 'sites', text: domains.join(',') },
+    push: { key: 'sites.updated', args: [] },
+    summary: `Allowed sites set to: ${domains.join(', ') || '(none)'}`,
   };
 }
 
@@ -127,19 +150,19 @@ function parts(date: Date, tz: string): Record<string, string> {
   return Object.fromEntries(fmt.formatToParts(date).map((p) => [p.type, p.value]));
 }
 
-/** 本地时间的 ISO 写法，例如 2026-11-28T23:00:00+09:00。Claude 可以直接照这个格式回传。 */
+/** 本地时间的 ISO 写法，例如 2026-11-28T23:00:00+09:00。AI 可以直接照这个格式回传。 */
 export function localIso(date: Date, tz: string): string {
   const p = parts(date, tz);
   const offset = p.timeZoneName === 'GMT' ? '+00:00' : p.timeZoneName.replace('GMT', '');
   return `${p.year}-${p.month}-${p.day}T${p.hour}:${p.minute}:${p.second}${offset}`;
 }
 
-/** 本地日期 YYYY-MM-DD，用来划分「今天」。 */
+/** 本地日期 YYYY-MM-DD。 */
 export function localDate(date: Date, tz: string): string {
   return localIso(date, tz).slice(0, 10);
 }
 
-/** 通知文案里的时间：同一天只写「23:00」，跨天写「11-29 01:00」。 */
+/** 通知里的时间：同一天只写「23:00」，跨天写「11-29 01:00」，中英文通用。 */
 export function clock(date: Date, now: Date, tz: string): string {
   const iso = localIso(date, tz);
   const hm = iso.slice(11, 16);

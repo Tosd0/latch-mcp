@@ -39,22 +39,33 @@ test('lock：覆盖旧锁定、清掉通融、版本号加一，时间按 UTC �
   assert.equal(c.state.break, null);
   assert.equal(c.state.version, onBreak.version + 1);
   assert.equal(c.state.lock?.until, '2026-11-28T16:00:00.000Z');
-  assert.equal(c.notice, '锁到 11-29 01:00');
+  assert.deepEqual(c.push, { key: 'lock.until', args: ['11-29 01:00'] });
+  assert.deepEqual(c.log, { at: '2026-11-28T12:10:00.000Z', kind: 'lock', text: '写报告', until: '2026-11-28T16:00:00.000Z' });
 });
 
 test('lock：按分钟锁，从现在起算；minutes 和 until 必须且只能给一个', () => {
   const c = lock(EMPTY_STATE, { minutes: 45 }, NOW, TZ);
   assert.equal(c.state.lock?.until, at('2026-11-28T20:45:00+09:00').toISOString());
-  assert.equal(c.notice, '锁 45 分钟，到 20:45');
+  assert.deepEqual(c.push, { key: 'lock.minutes', args: ['45', '20:45'] });
+  assert.equal(c.log.text, ''); // 没写备注时记空串，不拼句子
   assert.equal(isLocked(c.state, NOW), true);
   assert.throws(() => lock(EMPTY_STATE, {}, NOW, TZ), InputError);
   assert.throws(() => lock(EMPTY_STATE, { minutes: 45, until: '2026-11-28T23:00:00+09:00' }, NOW, TZ), InputError);
   assert.throws(() => lock(EMPTY_STATE, { minutes: 0 }, NOW, TZ), InputError);
 });
 
-test('lock：开始时间在未来时，通知写明几点开始', () => {
+test('lock：结束时间最远一年左右，超大的数也报校验说明而不是存进去', () => {
+  assert.doesNotThrow(() => lock(EMPTY_STATE, { minutes: 365 * 24 * 60 }, NOW, TZ));
+  // 不拦的话会存成 +192159-… 这种六位年份，手机解析不了
+  assert.throws(() => lock(EMPTY_STATE, { minutes: 99999999999 }, NOW, TZ), InputError);
+  assert.throws(() => lock(EMPTY_STATE, { minutes: Number.MAX_SAFE_INTEGER }, NOW, TZ), InputError);
+  assert.throws(() => lock(EMPTY_STATE, { until: '9999-01-01T00:00:00Z' }, NOW, TZ), InputError);
+  assert.throws(() => lock(EMPTY_STATE, { minutes: 10, from: '2030-01-01T00:00:00Z' }, NOW, TZ), InputError);
+});
+
+test('lock：开始时间在未来时，推送写明几点开始', () => {
   const c = lock(EMPTY_STATE, { from: '2026-11-28T22:00:00+09:00', until: '2026-11-28T23:30:00+09:00' }, NOW, TZ);
-  assert.equal(c.notice, '22:00 开始锁，到 23:30');
+  assert.deepEqual(c.push, { key: 'lock.scheduled', args: ['22:00', '23:30'] });
   assert.equal(isLocked(c.state, NOW), false);
 });
 
@@ -64,6 +75,8 @@ test('grantBreak：不在锁定中时拒绝，超过锁定结束时间时截断'
   assert.throws(() => grantBreak(s, { minutes: 5, reason: '  ' }, at('2026-11-28T21:00:00+09:00'), TZ), InputError);
   const c = grantBreak(s, { minutes: 90, reason: '看个视频' }, at('2026-11-28T22:30:00+09:00'), TZ);
   assert.equal(c.state.break?.until, at('2026-11-28T23:00:00+09:00').toISOString());
+  assert.deepEqual(c.push, { key: 'break.until', args: ['23:00'] });
+  assert.deepEqual(c.log, { at: '2026-11-28T13:30:00.000Z', kind: 'break', text: '看个视频', until: '2026-11-28T14:00:00.000Z' });
 });
 
 test('endLock：没有锁定或锁定已结束时拒绝', () => {
@@ -71,15 +84,19 @@ test('endLock：没有锁定或锁定已结束时拒绝', () => {
   assert.throws(() => endLock(locked(), { reason: '做完了' }, at('2026-11-28T23:30:00+09:00')), InputError);
   const c = endLock(locked(), { reason: '做完了' }, at('2026-11-28T21:00:00+09:00'));
   assert.equal(c.state.lock, null);
+  assert.deepEqual(c.push, { key: 'lock.ended', args: [] });
+  assert.deepEqual(c.log, { at: '2026-11-28T12:00:00.000Z', kind: 'end', text: '做完了' });
 });
 
 test('setAllowedSites：去重、转小写，拒绝带协议或路径的输入和超量列表', () => {
-  const c = setAllowedSites(EMPTY_STATE, { domains: ['Docs.Python.org', 'docs.python.org', ' developer.apple.com '] });
+  const c = setAllowedSites(EMPTY_STATE, { domains: ['Docs.Python.org', 'docs.python.org', ' developer.apple.com '] }, NOW);
   assert.deepEqual(c.state.allowedSites, ['docs.python.org', 'developer.apple.com']);
-  assert.throws(() => setAllowedSites(EMPTY_STATE, { domains: ['https://zhihu.com'] }), InputError);
-  assert.throws(() => setAllowedSites(EMPTY_STATE, { domains: ['zhihu.com/question'] }), InputError);
+  assert.deepEqual(c.push, { key: 'sites.updated', args: [] });
+  assert.equal(c.log.text, 'docs.python.org,developer.apple.com');
+  assert.throws(() => setAllowedSites(EMPTY_STATE, { domains: ['https://zhihu.com'] }, NOW), InputError);
+  assert.throws(() => setAllowedSites(EMPTY_STATE, { domains: ['zhihu.com/question'] }, NOW), InputError);
   const tooMany = Array.from({ length: 50 }, (_, i) => `site${i}.com`);
-  assert.throws(() => setAllowedSites(EMPTY_STATE, { domains: tooMany }), InputError);
+  assert.throws(() => setAllowedSites(EMPTY_STATE, { domains: tooMany }, NOW), InputError);
 });
 
 test('localIso / clock：按时区输出，跨天时带日期', () => {
