@@ -116,7 +116,7 @@ private struct AISection: View {
           }
         }
       } else {
-        Text("Reaching the hub…").foregroundStyle(.secondary)
+        Text("Connecting to the hub").foregroundStyle(.secondary)
       }
     } header: {
       Text("Set Up Your AI")

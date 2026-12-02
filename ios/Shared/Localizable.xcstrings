@@ -1,12 +1,12 @@
 {
   "sourceLanguage" : "en",
   "strings" : {
-    "%@ can wait～" : {
+    "%@ is locked" : {
       "localizations" : {
         "zh-Hans" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "%@ 先别开～"
+            "value" : "%@ 已锁定"
           }
         }
       }
@@ -117,6 +117,16 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "清空这台 iPhone 上的全部历史？"
+          }
+        }
+      }
+    },
+    "Connecting to the hub" : {
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "正在连接中枢"
           }
         }
       }
@@ -351,16 +361,6 @@
         }
       }
     },
-    "Reaching the hub…" : {
-      "localizations" : {
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "正在连接中枢…"
-          }
-        }
-      }
-    },
     "Ready" : {
       "localizations" : {
         "zh-Hans" : {
@@ -529,12 +529,12 @@
         }
       }
     },
-    "e.g. Get the real work done first～" : {
+    "e.g. Finish the report first" : {
       "localizations" : {
         "zh-Hans" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "比如：先去把正事做完～"
+            "value" : "例如：先写完报告"
           }
         }
       }

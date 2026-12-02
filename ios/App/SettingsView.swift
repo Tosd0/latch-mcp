@@ -15,7 +15,7 @@ struct SettingsView: View {
     NavigationStack {
       List {
         Section {
-          TextField("e.g. Get the real work done first～", text: $model.message, axis: .vertical)
+          TextField("e.g. Finish the report first", text: $model.message, axis: .vertical)
         } header: {
           Text("Shield Message")
         } footer: {
