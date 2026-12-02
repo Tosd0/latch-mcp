@@ -22,3 +22,6 @@ ios/*/Info.plist
 ios/*/*.entitlements
 
 .DS_Store
+
+# 设计文档和计划只留本地
+docs/
