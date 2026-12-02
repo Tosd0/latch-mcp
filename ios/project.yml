@@ -1,0 +1,113 @@
+# XcodeGen 工程描述：改完运行 `xcodegen` 重新生成 Connect.xcodeproj（生成物不进 git）。
+name: Connect
+options:
+  bundleIdPrefix: cc.yukine
+  deploymentTarget:
+    iOS: "17.0"
+  createIntermediateGroups: true
+configFiles:
+  # 开发者 Team ID 放在不进 git 的 Local.xcconfig 里，模板见 Local.xcconfig.example。
+  Debug: Local.xcconfig
+  Release: Local.xcconfig
+settings:
+  base:
+    SWIFT_VERSION: "5.0"
+    CODE_SIGN_STYLE: Automatic
+    MARKETING_VERSION: "0.1.0"
+    CURRENT_PROJECT_VERSION: "1"
+packages:
+  LockCore:
+    path: LockCore
+
+targets:
+  Connect:
+    type: application
+    platform: iOS
+    sources: [App, Shared]
+    dependencies:
+      - package: LockCore
+      - target: ConnectMonitor
+      - target: ConnectNotification
+      - target: ConnectShield
+    info:
+      path: App/Info.plist
+      properties:
+        CFBundleDisplayName: Latch
+        UILaunchScreen: {}
+    entitlements:
+      path: App/Connect.entitlements
+      properties:
+        com.apple.developer.family-controls: true
+        com.apple.security.application-groups: [group.cc.yukine.latch]
+        aps-environment: development
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: cc.yukine.latch
+        ASSETCATALOG_COMPILER_APPICON_NAME: AppIcon
+
+  ConnectMonitor:
+    type: app-extension
+    platform: iOS
+    sources: [Monitor, Shared]
+    dependencies:
+      - package: LockCore
+    info:
+      path: Monitor/Info.plist
+      properties:
+        CFBundleDisplayName: ConnectMonitor
+        NSExtension:
+          NSExtensionPointIdentifier: com.apple.deviceactivity.monitor-extension
+          NSExtensionPrincipalClass: $(PRODUCT_MODULE_NAME).Monitor
+    entitlements:
+      path: Monitor/Monitor.entitlements
+      properties:
+        com.apple.developer.family-controls: true
+        com.apple.security.application-groups: [group.cc.yukine.latch]
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: cc.yukine.latch.monitor
+
+  ConnectNotification:
+    type: app-extension
+    platform: iOS
+    sources: [NotificationService, Shared]
+    dependencies:
+      - package: LockCore
+    info:
+      path: NotificationService/Info.plist
+      properties:
+        CFBundleDisplayName: ConnectNotification
+        NSExtension:
+          NSExtensionPointIdentifier: com.apple.usernotifications.service
+          NSExtensionPrincipalClass: $(PRODUCT_MODULE_NAME).NotificationService
+    entitlements:
+      path: NotificationService/NotificationService.entitlements
+      properties:
+        com.apple.developer.family-controls: true
+        com.apple.security.application-groups: [group.cc.yukine.latch]
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: cc.yukine.latch.notification
+
+  # 遮罩扩展：被挡住的 App 上显示几点解锁和文案。
+  ConnectShield:
+    type: app-extension
+    platform: iOS
+    sources: [Shield, Shared]
+    dependencies:
+      - package: LockCore
+    info:
+      path: Shield/Info.plist
+      properties:
+        CFBundleDisplayName: ConnectShield
+        NSExtension:
+          NSExtensionPointIdentifier: com.apple.ManagedSettingsUI.shield-configuration-service
+          NSExtensionPrincipalClass: $(PRODUCT_MODULE_NAME).Shield
+    entitlements:
+      path: Shield/Shield.entitlements
+      properties:
+        com.apple.developer.family-controls: true
+        com.apple.security.application-groups: [group.cc.yukine.latch]
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: cc.yukine.latch.shield
