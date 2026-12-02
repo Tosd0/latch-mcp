@@ -63,15 +63,15 @@ private let base = at("2026-11-28T11:00:00Z")
   #expect(!s.allows(host: "bilibili.com"))
 }
 
-@Test func summaryCoversEveryPhase() {
-  let s = LockState(
-    version: 1,
-    lock: .init(from: base, until: base.addingTimeInterval(3600)),
-    pause: .init(until: base.addingTimeInterval(600), reason: "x"))
-  #expect(s.summary(at: base.addingTimeInterval(-60)).hasSuffix("开始锁"))
-  #expect(s.summary(at: base.addingTimeInterval(60)).hasPrefix("通融到"))
-  #expect(s.summary(at: base.addingTimeInterval(900)).hasPrefix("锁到"))
-  #expect(s.summary(at: base.addingTimeInterval(3600)) == "自由")
+@Test func phaseCoversEveryStage() {
+  let end = base.addingTimeInterval(3600)
+  let pauseEnd = base.addingTimeInterval(600)
+  let s = LockState(version: 1, lock: .init(from: base, until: end), pause: .init(until: pauseEnd, reason: "x"))
+  #expect(s.phase(at: base.addingTimeInterval(-60)) == .scheduled(from: base, until: end))
+  #expect(s.phase(at: base.addingTimeInterval(60)) == .paused(until: pauseEnd, lockUntil: end))
+  #expect(s.phase(at: pauseEnd) == .locked(until: end))
+  #expect(s.phase(at: end) == .free)
+  #expect(LockState.empty.phase(at: base) == .free)
 }
 
 @Test func messagePrefersNoteThenFallback() {
@@ -81,4 +81,71 @@ private let base = at("2026-11-28T11:00:00Z")
   let plain = LockState(version: 1, lock: .init(from: base, until: end))
   #expect(plain.message(fallback: " 先别刷\n") == "先别刷")
   #expect(plain.message(fallback: "  ") == nil)
+}
+
+// MARK: - 记录
+
+@Test func decodesLogFromStateResponseAndSkipsUnknownKinds() throws {
+  let json = """
+    {"version":3,"lock":null,"break":null,"allowedSites":[],
+     "log":[{"at":"2026-11-28T11:00:00.000Z","kind":"lock","text":"","until":"2026-11-28T12:00:00.000Z"},
+            {"at":"2026-11-28T11:05:00.000Z","kind":"break","text":"查资料","until":"2026-11-28T11:15:00.000Z"},
+            {"at":"2026-11-28T11:06:00.000Z","kind":"someday","text":"新类型"},
+            {"at":"2026-11-28T11:07:00Z","kind":"report","text":"写完第一节"},
+            {"at":"2026-11-28T11:08:00.000Z","kind":"sites","text":"github.com,ucd.ie"},
+            {"at":"2026-11-28T11:09:00.000Z","kind":"end","text":"写完了"}]}
+    """
+  let data = Data(json.utf8)
+  #expect(try LockState.decode(data).version == 3)  // 多出的 log 字段不影响状态解析
+  let log = try LogEntry.decodeLog(fromStateResponse: data)
+  #expect(log.map(\.kind) == [.lock, .pause, .report, .sites, .end])
+  #expect(log[0].until == at("2026-11-28T12:00:00Z"))
+  #expect(log[1].text == "查资料")
+  #expect(log[2].until == nil)
+
+  #expect(try LogEntry.decodeLog(fromStateResponse: Data(#"{"version":0}"#.utf8)) == [])
+  #expect(try LogEntry.decodeList(LogEntry.encodeList(log)) == log)
+}
+
+@Test func decodesSinglePushEntry() {
+  let entry = LogEntry.decode(Data(#"{"at":"2026-11-28T11:00:00.000Z","kind":"end","text":"提前写完"}"#.utf8))
+  #expect(entry == LogEntry(at: base, kind: .end, text: "提前写完"))
+  #expect(LogEntry.decode(Data(#"{"at":"2026-11-28T11:00:00.000Z","kind":"nope","text":""}"#.utf8)) == nil)
+}
+
+@Test func mergeDedupesByTimeAndKindAndSorts() {
+  let a = LogEntry(at: base, kind: .lock, text: "")
+  let b = LogEntry(at: base.addingTimeInterval(60), kind: .report, text: "进度")
+  let sameTimeOtherKind = LogEntry(at: base, kind: .report, text: "同一刻的汇报")
+  let later = LogEntry(at: base.addingTimeInterval(120), kind: .end, text: "完成")
+  let merged = LogEntry.merge([b, a], [later, a, sameTimeOtherKind])
+  #expect(merged.count == 4)
+  #expect(merged.map(\.at) == merged.map(\.at).sorted())
+  #expect(merged.last == later)
+  // 推送里的那条和拉状态拿到的是同一条，合并后只留一条，并以新的为准。
+  let updated = LogEntry(at: base, kind: .lock, text: "补了备注")
+  #expect(LogEntry.merge(merged, [updated]).filter { $0.kind == .lock } == [updated])
+  #expect(LogEntry.merge([], []) == [])
+}
+
+@Test func mergeKeepsOneEntryAfterLocalRoundTrip() throws {
+  // 这几个毫秒值用系统自带的毫秒格式写回时会少 1 毫秒。
+  for millis in ["083", "999", "001"] {
+    let json = #"{"at":"2026-12-02T07:47:49.\#(millis)Z","kind":"report","text":"进度"}"#
+    let fromHub = try #require(LogEntry.decode(Data(json.utf8)))
+    let stored = try LogEntry.decodeList(LogEntry.encodeList([fromHub]))
+    #expect(LogEntry.merge(stored, [fromHub]).count == 1, "\(millis)")
+    #expect(String(decoding: try LogEntry.encodeList([fromHub]), as: UTF8.self).contains(".\(millis)Z"), "\(millis)")
+  }
+}
+
+// MARK: - 定时名
+
+@Test func activityNameChangesWithTimeZone() throws {
+  let shanghai = try #require(TimeZone(identifier: "Asia/Shanghai"))
+  let dublin = try #require(TimeZone(identifier: "Europe/Dublin"))
+  #expect(LockState.activityName(for: base, timeZone: shanghai) == LockState.activityName(for: base, timeZone: shanghai))
+  // 换时区后名字要变，旧定时才会被当成不需要的停掉、按新时区重建。
+  #expect(LockState.activityName(for: base, timeZone: shanghai) != LockState.activityName(for: base, timeZone: dublin))
+  #expect(LockState.activityName(for: base) != LockState.activityName(for: base.addingTimeInterval(60)))
 }

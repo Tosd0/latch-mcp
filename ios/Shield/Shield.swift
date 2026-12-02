@@ -1,3 +1,4 @@
+import Foundation
 import LockCore
 import ManagedSettings
 import ManagedSettingsUI
@@ -17,10 +18,11 @@ final class Shield: ShieldConfigurationDataSource {
 
   private func make(_ application: Application) -> ShieldConfiguration {
     let state = AppGroup.loadState()
-    let subtitle = [state.summary(at: Date()), state.message(fallback: AppGroup.loadMessage())]
+    let subtitle = [Format.phase(state, now: Date()), state.message(fallback: AppGroup.loadMessage())]
       .compactMap { $0 }.joined(separator: "\n")
+    let name = application.localizedDisplayName ?? String(localized: "This app")
     return ShieldConfiguration(
-      title: .init(text: "\(application.localizedDisplayName ?? "这个 App") 先别开～", color: .label),
+      title: .init(text: String(localized: "\(name) can wait～"), color: .label),
       subtitle: .init(text: subtitle, color: .secondaryLabel))
   }
 }

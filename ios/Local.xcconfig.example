@@ -1,3 +1,9 @@
 // 复制成 Local.xcconfig 后填好，Local.xcconfig 不进 git。
 // Team ID 在 developer.apple.com → Membership details 里，10 位字母数字。
 DEVELOPMENT_TEAM =
+
+// 开发版连的中枢地址（正式版固定连 https://api.latchmcp.cn，不读这一项）。留空则开发版也连官方中枢。
+// xcconfig 里 // 会被当成注释，所以地址写成 http:/$()/...，$() 展开为空，结果就是 http://...
+// 主机名用电脑的 .local 名字（系统设置 → 通用 → 共享 → 本地主机名），手机和电脑连同一个 Wi-Fi。
+// 不建议直接写 192.168.x.x：Apple 文档说局域网例外也覆盖 IP，但有人反馈 iOS 17 之后裸 IP 的 http 仍被拦下。
+LATCH_HUB_URL = http:/$()/<电脑名>.local:8787

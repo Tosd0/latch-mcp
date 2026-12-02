@@ -2,7 +2,7 @@ import SwiftUI
 import UserNotifications
 
 @main
-struct ConnectApp: App {
+struct LatchApp: App {
   @UIApplicationDelegateAdaptor private var delegate: AppDelegate
 
   var body: some Scene {
@@ -16,6 +16,8 @@ final class AppDelegate: NSObject, UIApplicationDelegate, UNUserNotificationCent
     didFinishLaunchingWithOptions launchOptions: [UIApplication.LaunchOptionsKey: Any]? = nil
   ) -> Bool {
     UNUserNotificationCenter.current().delegate = self
+    // 拿推送地址不弹窗；通知权限由首页的准备清单引导。
+    application.registerForRemoteNotifications()
     return true
   }
 
@@ -28,7 +30,7 @@ final class AppDelegate: NSObject, UIApplicationDelegate, UNUserNotificationCent
     print("注册推送失败：\(error)")
   }
 
-  /// App 在前台时也显示通知；通知扩展此时已经改好了本地状态，顺手刷新界面。
+  /// App 在前台时也显示通知；通知扩展此时已经改好了本地文件，顺手刷新界面。
   func userNotificationCenter(
     _ center: UNUserNotificationCenter, willPresent notification: UNNotification
   ) async -> UNNotificationPresentationOptions {

@@ -1,6 +1,6 @@
 import Foundation
 
-/// 中枢下发的锁机状态，字段和中枢 `hub/src/state.ts` 的 State 一一对应。
+/// 中枢下发的锁机状态，和 `/api/state` 返回、推送里 `state` 的字段一一对应。
 public struct LockState: Codable, Equatable, Sendable {
   public struct Lock: Codable, Equatable, Sendable {
     public var from: Date
@@ -70,35 +70,55 @@ extension LockState {
   }
 
   /// 定时的名字带上时刻本身，这样只需对比名字就知道哪些定时要增删。
-  public static func activityName(for t: Date) -> String {
-    "at-\(Int(t.timeIntervalSince1970))"
+  /// 也带上时区偏移：登记用的日期分量不带时区，换时区后系统按新时区解读会错位，名字变了才会停掉旧的重建。
+  public static func activityName(for t: Date, timeZone: TimeZone = .current) -> String {
+    "at-\(Int(t.timeIntervalSince1970))-\(timeZone.secondsFromGMT(for: t))"
   }
 }
 
 // MARK: - JSON
 
-extension LockState {
-  // 中枢用 JS 的 toISOString()，带毫秒，例如 2026-11-28T16:00:00.000Z。
+/// 中枢的时间格式。中枢用 JS 的 toISOString()，带毫秒，例如 2026-11-28T16:00:00.000Z。
+enum HubJSON {
   private static let withMillis = Date.ISO8601FormatStyle(includingFractionalSeconds: true)
   private static let plain = Date.ISO8601FormatStyle()
 
-  public static func decode(_ data: Data) throws -> LockState {
+  /// 四舍五入到整毫秒。
+  static func millis(_ date: Date) -> Int {
+    Int((date.timeIntervalSince1970 * 1000).rounded())
+  }
+
+  static var decoder: JSONDecoder {
     let decoder = JSONDecoder()
     decoder.dateDecodingStrategy = .custom { decoder in
       let text = try decoder.singleValueContainer().decode(String.self)
       if let date = (try? withMillis.parse(text)) ?? (try? plain.parse(text)) { return date }
       throw DecodingError.dataCorrupted(.init(codingPath: decoder.codingPath, debugDescription: "时间格式不对：\(text)"))
     }
-    return try decoder.decode(LockState.self, from: data)
+    return decoder
+  }
+
+  static var encoder: JSONEncoder {
+    let encoder = JSONEncoder()
+    encoder.dateEncodingStrategy = .custom { date, encoder in
+      // 自带的毫秒格式会截断，中枢给的 .083 读进来再写回成了 .082，所以秒用自带格式、毫秒自己按四舍五入拼。
+      let total = millis(date)
+      let seconds = (Double(total) / 1000).rounded(.down)
+      let text = plain.format(Date(timeIntervalSince1970: seconds)).dropLast()  // 去掉结尾的 Z
+      var container = encoder.singleValueContainer()
+      try container.encode(text + String(format: ".%03dZ", total - Int(seconds) * 1000))
+    }
+    return encoder
+  }
+}
+
+extension LockState {
+  public static func decode(_ data: Data) throws -> LockState {
+    try HubJSON.decoder.decode(LockState.self, from: data)
   }
 
   public func encoded() throws -> Data {
-    let encoder = JSONEncoder()
-    encoder.dateEncodingStrategy = .custom { date, encoder in
-      var container = encoder.singleValueContainer()
-      try container.encode(Self.withMillis.format(date))
-    }
-    return try encoder.encode(self)
+    try HubJSON.encoder.encode(self)
   }
 }
 
@@ -111,22 +131,24 @@ extension LockState {
     return (allowedSites + ["localhost"]).contains { host == $0 || host.hasSuffix("." + $0) }
   }
 
-  /// 遮罩和提示里那句话：Claude 加锁时写的备注优先，没写就用本机设的默认文案；都是空的返回 nil。
+  /// 遮罩和提示里那句话：AI 加锁时写的备注优先，没写就用本机设的默认文案；都是空的返回 nil。
   public func message(fallback: String) -> String? {
     let text = (lock?.note ?? fallback).trimmingCharacters(in: .whitespacesAndNewlines)
     return text.isEmpty ? nil : text
   }
 
-  /// 给人看的当前状态，例如「锁到 21:00」「通融到 20:15，之后锁到 21:00」「自由」。
-  public func summary(at now: Date) -> String {
-    func time(_ date: Date) -> String {
-      Calendar.current.isDate(date, inSameDayAs: now)
-        ? date.formatted(date: .omitted, time: .shortened)
-        : date.formatted(.dateTime.month().day().hour().minute())
-    }
-    guard let lock, now < lock.until else { return "自由" }
-    if now < lock.from { return "\(time(lock.from)) 开始锁" }
-    if let pause, now < pause.until { return "通融到 \(time(pause.until))，之后锁到 \(time(lock.until))" }
-    return "锁到 \(time(lock.until))"
+  /// 当前处在哪个阶段。只给结构化结果，文字由 App 和遮罩扩展按系统语言拼。
+  public enum Phase: Equatable, Sendable {
+    case free
+    case scheduled(from: Date, until: Date)
+    case paused(until: Date, lockUntil: Date)
+    case locked(until: Date)
+  }
+
+  public func phase(at now: Date) -> Phase {
+    guard let lock, now < lock.until else { return .free }
+    if now < lock.from { return .scheduled(from: lock.from, until: lock.until) }
+    if let pause, now < pause.until { return .paused(until: pause.until, lockUntil: lock.until) }
+    return .locked(until: lock.until)
   }
 }

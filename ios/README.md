@@ -1,29 +1,29 @@
-# iPhone App 与 Mac 菜单栏 App
+# iPhone App
 
-iPhone App 把中枢的锁机状态落实成 Screen Time 设置；Mac 菜单栏 App 用同一份状态，锁定期间藏起非白名单 App、挡住 Chrome 里非白名单的网页。设计考量见 [设计文档](../docs/superpowers/specs/2026-11-28-claude-lock-design.md#iphone-app)。
+Latch 的 iPhone 端：首次打开自动向中枢注册，给出填进 AI 的 MCP 地址；之后把中枢的锁机状态落实成 Screen Time 设置，锁定时除了白名单里的 App 和网站，其余都被遮罩挡住。
 
 | 目录 | 是什么 |
 |---|---|
-| `App/` | App 本体：授权、选白名单 App、显示状态、回到前台时同步 |
+| `App/` | App 本体：首页（状态、准备清单、连接 AI、白名单）、历史、设置 |
 | `Monitor/` | 监控扩展：App 没在运行时到点重算 |
-| `NotificationService/` | 通知扩展：收到中枢推送后加锁或解锁 |
+| `NotificationService/` | 通知扩展：收到中枢推送后加锁或解锁，把记录写进历史 |
 | `Shield/` | 遮罩扩展：被挡住的 App 上显示几点解锁和文案 |
-| `Shared/` | App 和各扩展共用：App Group 文件读写、加锁解锁、登记定时 |
-| `LockCore/` | 纯计算（状态解析、是否锁定、定时时间段），能在 Mac 上直接测 |
+| `Shared/` | App 和各扩展共用：App Group 文件读写、加锁解锁、登记定时、状态文字、`Localizable.xcstrings` |
+| `LockCore/` | 纯计算（状态和记录的解析、是否锁定、定时时间段、记录合并），能在 Mac 上直接测 |
 
 ## 第一次跑起来
 
 ```bash
 brew install xcodegen
-cp Local.xcconfig.example Local.xcconfig        # 填 DEVELOPMENT_TEAM
-cp Secrets.swift.example App/Secrets.swift      # 填中枢地址和 APP_TOKEN（见 hub/hub-secrets.local）
-xcodegen                                         # 生成 Connect.xcodeproj
-open Connect.xcodeproj                           # 选真机，Run
+cp Local.xcconfig.example Local.xcconfig   # 填 DEVELOPMENT_TEAM；连本机中枢再填 LATCH_HUB_URL
+xcodegen                                    # 生成 Latch.xcodeproj
+open Latch.xcodeproj                        # 选真机，Run
 ```
 
-Xcode 需要装好 iOS 平台（Settings → Components）。Screen Time 遮罩在模拟器上看不出效果，只能用真机。
-
-Mac 端：Xcode 里选 `ConnectMac` scheme 运行，或命令行构建后把 `Connect.app` 拷到 `/Applications`。首次运行会登记成登录项；锁定时第一次检查 Chrome 会请求「控制 Google Chrome」的权限。
+- Xcode 需要装好 iOS 平台（Settings → Components）。Screen Time 遮罩在模拟器上看不出效果，只能用真机。
+- 开发版（Debug）连 `LATCH_HUB_URL` 填的地址，留空则连官方中枢；正式版（Release）固定连 `https://api.latchmcp.cn`。
+- 开发版放开了局域网明文请求，手机第一次连电脑上的中枢时会弹本地网络权限，点允许。正式版不放开。
+- 界面文字在 `Shared/Localizable.xcstrings`，开发语言英文，另有简体中文。中枢推送用的 `loc-key` 也在这里。
 
 ## 命令
 
@@ -31,4 +31,5 @@ Mac 端：Xcode 里选 `ConnectMac` scheme 运行，或命令行构建后把 `Co
 |---|---|
 | `cd LockCore && swift test` | 跑纯计算的单测 |
 | `xcodegen` | 改了 `project.yml` 或增删文件后重新生成工程 |
-| `swift scripts/icon.swift <目录>` | 重画图标，输出 `ios.png`（满幅方形）和 `mac.png`（带圆角和投影），再分别放进 `App/` 和 `Mac/` 的 `Assets.xcassets` |
+| `xcodebuild -project Latch.xcodeproj -scheme Latch -destination 'generic/platform=iOS' CODE_SIGNING_ALLOWED=NO build` | 不签名编译全部 target |
+| `swift scripts/icon.swift <目录>` | 重画图标，输出 `ios.png`（满幅方形）放进 `App/Assets.xcassets`；另有几张对比稿和 `mac.png`，不用管 |

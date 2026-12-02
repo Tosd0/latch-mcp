@@ -7,12 +7,11 @@ import ManagedSettings
 /// 通知扩展收到推送、App 回到前台、监控扩展到点回调，三个入口都调这一个函数。
 /// 只按存好的状态和当前时间重算，不关心是谁触发的，所以重复调用、同时调用结果都一样。
 enum Sync {
-  /// - Parameters:
-  ///   - incoming: 新拿到的状态；为 nil 时只按本地已存的状态重算。
-  ///   - requireNewer: 推送可能晚到，通知扩展只接受版本号更新的状态；App 直接从中枢拉到的状态总是采用。
-  static func run(incoming: LockState? = nil, requireNewer: Bool = true) {
+  /// - Parameter incoming: 新拿到的状态；为 nil 时只按本地已存的状态重算。
+  ///   只接受版本号更新的：推送可能晚到，App 拉状态也可能和通知扩展交错，旧状态不能盖掉新的。
+  static func run(incoming: LockState? = nil) {
     var state = AppGroup.loadState()
-    if let incoming, !requireNewer || incoming.version > state.version {
+    if let incoming, incoming.version > state.version {
       state = incoming
       AppGroup.saveState(state)
     }

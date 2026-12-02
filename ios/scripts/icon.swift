@@ -1,4 +1,4 @@
-// 画 Connect 图标：一个圆圈加一道横线。用法：swift icon.swift <输出目录>
+// 画 Latch 图标：一个圆圈加一道横线。用法：swift icon.swift <输出目录>
 import AppKit
 
 let out = URL(fileURLWithPath: CommandLine.arguments[1])

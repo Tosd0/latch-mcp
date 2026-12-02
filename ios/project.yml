@@ -1,12 +1,13 @@
-# XcodeGen 工程描述：改完运行 `xcodegen` 重新生成 Connect.xcodeproj（生成物不进 git）。
-name: Connect
+# XcodeGen 工程描述：改完运行 `xcodegen` 重新生成 Latch.xcodeproj（生成物不进 git）。
+name: Latch
 options:
   bundleIdPrefix: cc.yukine
   deploymentTarget:
     iOS: "17.0"
+  developmentLanguage: en
   createIntermediateGroups: true
 configFiles:
-  # 开发者 Team ID 放在不进 git 的 Local.xcconfig 里，模板见 Local.xcconfig.example。
+  # 开发者 Team ID 和开发机中枢地址放在不进 git 的 Local.xcconfig 里，模板见 Local.xcconfig.example。
   Debug: Local.xcconfig
   Release: Local.xcconfig
 settings:
@@ -15,27 +16,38 @@ settings:
     CODE_SIGN_STYLE: Automatic
     MARKETING_VERSION: "0.1.0"
     CURRENT_PROJECT_VERSION: "1"
+    SWIFT_EMIT_LOC_STRINGS: YES
+    LOCALIZATION_PREFERS_STRING_CATALOGS: YES
+  configs:
+    # 正式版固定连官方中枢，盖过 Local.xcconfig 里的开发机地址。
+    Release:
+      LATCH_HUB_URL: https://api.latchmcp.cn
 packages:
   LockCore:
     path: LockCore
 
 targets:
-  Connect:
+  Latch:
     type: application
     platform: iOS
+    # Shared 里的 Localizable.xcstrings 跟着进每个 target：推送的 loc-key 和遮罩文案都要在各自的 bundle 里查得到。
     sources: [App, Shared]
     dependencies:
       - package: LockCore
-      - target: ConnectMonitor
-      - target: ConnectNotification
-      - target: ConnectShield
+      - target: LatchMonitor
+      - target: LatchNotification
+      - target: LatchShield
     info:
       path: App/Info.plist
       properties:
         CFBundleDisplayName: Latch
         UILaunchScreen: {}
+        # 构建设置里的中枢地址；为空时代码里按官方地址处理。
+        LatchHubURL: $(LATCH_HUB_URL)
+        # 自动构建时传入 GitHub Actions 的 run id，本地构建为空。
+        LatchRunID: $(LATCH_RUN_ID)
     entitlements:
-      path: App/Connect.entitlements
+      path: App/Latch.entitlements
       properties:
         com.apple.developer.family-controls: true
         com.apple.security.application-groups: [group.cc.yukine.latch]
@@ -44,8 +56,22 @@ targets:
       base:
         PRODUCT_BUNDLE_IDENTIFIER: cc.yukine.latch
         ASSETCATALOG_COMPILER_APPICON_NAME: AppIcon
+    postBuildScripts:
+      # 开发版连局域网里的 http 中枢，需要放开 ATS 的局域网例外并带上本地网络权限说明；正式版不加。
+      # XcodeGen 的 info 只能生成一份 Info.plist，所以开发版在打包后补这两个键（签名在所有构建阶段之后，不受影响）。
+      - name: Allow local network in Debug
+        basedOnDependencyAnalysis: false
+        inputFiles:
+          - $(TARGET_BUILD_DIR)/$(INFOPLIST_PATH)
+        script: |
+          [ "$CONFIGURATION" = Debug ] || exit 0
+          plist="$TARGET_BUILD_DIR/$INFOPLIST_PATH"
+          /usr/libexec/PlistBuddy -c "Delete :NSAppTransportSecurity" "$plist" 2>/dev/null || true
+          /usr/libexec/PlistBuddy -c "Add :NSAppTransportSecurity:NSAllowsLocalNetworking bool true" "$plist"
+          /usr/libexec/PlistBuddy -c "Delete :NSLocalNetworkUsageDescription" "$plist" 2>/dev/null || true
+          /usr/libexec/PlistBuddy -c "Add :NSLocalNetworkUsageDescription string 'Development builds connect to a hub on your local network.'" "$plist"
 
-  ConnectMonitor:
+  LatchMonitor:
     type: app-extension
     platform: iOS
     sources: [Monitor, Shared]
@@ -54,7 +80,7 @@ targets:
     info:
       path: Monitor/Info.plist
       properties:
-        CFBundleDisplayName: ConnectMonitor
+        CFBundleDisplayName: LatchMonitor
         NSExtension:
           NSExtensionPointIdentifier: com.apple.deviceactivity.monitor-extension
           NSExtensionPrincipalClass: $(PRODUCT_MODULE_NAME).Monitor
@@ -67,7 +93,7 @@ targets:
       base:
         PRODUCT_BUNDLE_IDENTIFIER: cc.yukine.latch.monitor
 
-  ConnectNotification:
+  LatchNotification:
     type: app-extension
     platform: iOS
     sources: [NotificationService, Shared]
@@ -76,7 +102,7 @@ targets:
     info:
       path: NotificationService/Info.plist
       properties:
-        CFBundleDisplayName: ConnectNotification
+        CFBundleDisplayName: LatchNotification
         NSExtension:
           NSExtensionPointIdentifier: com.apple.usernotifications.service
           NSExtensionPrincipalClass: $(PRODUCT_MODULE_NAME).NotificationService
@@ -90,7 +116,7 @@ targets:
         PRODUCT_BUNDLE_IDENTIFIER: cc.yukine.latch.notification
 
   # 遮罩扩展：被挡住的 App 上显示几点解锁和文案。
-  ConnectShield:
+  LatchShield:
     type: app-extension
     platform: iOS
     sources: [Shield, Shared]
@@ -99,7 +125,7 @@ targets:
     info:
       path: Shield/Info.plist
       properties:
-        CFBundleDisplayName: ConnectShield
+        CFBundleDisplayName: LatchShield
         NSExtension:
           NSExtensionPointIdentifier: com.apple.ManagedSettingsUI.shield-configuration-service
           NSExtensionPrincipalClass: $(PRODUCT_MODULE_NAME).Shield
