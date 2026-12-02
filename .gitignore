@@ -1,27 +1,15 @@
 .DS_Store
-
-# hub
 node_modules/
-.wrangler/
-.dev.vars
-*.local
+*.p8
 
-# ios
+# iOS 生成物与本地配置
 xcuserdata/
 build/
 DerivedData/
-Secrets.swift
-*.p8
-hub/worker-configuration.d.ts
-
-# ios 生成物与本地配置
 .build/
-ios/Connect.xcodeproj/
 ios/Local.xcconfig
 ios/*/Info.plist
 ios/*/*.entitlements
-
-.DS_Store
 
 # 设计文档和计划只留本地
 docs/
