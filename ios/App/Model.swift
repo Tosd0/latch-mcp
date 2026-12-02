@@ -63,9 +63,7 @@ final class Model {
         try await pull()
       } catch is Hub.UnknownKey {
         // 中枢会删掉 90 天没联系的用户，旧钥匙从此 404：当作新用户重新注册。
-        // 新用户的版本号从 0 开始，本地也要清回 0，不然新状态会因为版本号不新被跳过。
         setKeys(nil)
-        AppGroup.saveState(.empty)
         try await pull()
       }
       syncError = nil
@@ -94,6 +92,9 @@ final class Model {
       return stored
     }
     let keys = try await Hub.register()
+    // 新用户的版本号从 0 开始，本地存的旧状态（被清掉的旧用户、或者覆盖安装前的版本）版本号可能更高，
+    // 不清回 0 的话，新用户的状态和推送都会因为「版本号不新」被跳过，手机永远锁不上。
+    AppGroup.saveState(.empty)
     setKeys(keys)
     return keys.appKey
   }
