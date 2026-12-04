@@ -11,6 +11,36 @@
         }
       }
     },
+    "1. Open Settings and tap Screen Time." : {
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "1. 打开「设置」，轻点「屏幕时间」。"
+          }
+        }
+      }
+    },
+    "2. Tap Apps With Screen Time Access." : {
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "2. 轻点「可访问“屏幕时间”的App」。"
+          }
+        }
+      }
+    },
+    "3. Turn off Latch." : {
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "3. 关掉 Latch。"
+          }
+        }
+      }
+    },
     "Allow Notifications" : {
       "localizations" : {
         "zh-Hans" : {
@@ -26,7 +56,7 @@
         "zh-Hans" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "授权屏幕使用时间"
+            "value" : "授权屏幕时间"
           }
         }
       }
@@ -231,6 +261,16 @@
         }
       }
     },
+    "Emergency Unlock" : {
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "紧急解锁"
+          }
+        }
+      }
+    },
     "Free" : {
       "localizations" : {
         "zh-Hans" : {
@@ -277,6 +317,26 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "首页"
+          }
+        }
+      }
+    },
+    "If you set a Screen Time passcode, you'll need it here. The lock stays on the hub, so it applies again once you grant access in Latch; ask your AI to end it first." : {
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "如果设过屏幕时间密码，这一步要输入它。锁定还留在中枢上，之后在 Latch 里重新授权就会接着锁，所以重新授权前先让 AI 结束锁定。"
+          }
+        }
+      }
+    },
+    "If your AI can't end a lock, turn off Latch's Screen Time access to unlock everything right away:" : {
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "如果 AI 没法结束锁定，可以关掉 Latch 的屏幕时间权限，所有限制会立刻解除："
           }
         }
       }

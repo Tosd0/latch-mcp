@@ -22,6 +22,21 @@ struct SettingsView: View {
           Text("Shown on blocked apps. A note from your AI takes its place.")
         }
 
+        // 中枢或 AI 联系不上时的兜底：系统设置里收回权限，系统会立刻撤掉本 App 设的全部限制。
+        // 步骤里的「屏幕时间」「可访问“屏幕时间”的App」照抄 iOS 26 设置里的原文，系统改名时要跟着改。
+        Section {
+          VStack(alignment: .leading, spacing: 8) {
+            Text("If your AI can't end a lock, turn off Latch's Screen Time access to unlock everything right away:")
+            Text("1. Open Settings and tap Screen Time.")
+            Text("2. Tap Apps With Screen Time Access.")
+            Text("3. Turn off Latch.")
+          }
+        } header: {
+          Text("Emergency Unlock")
+        } footer: {
+          Text("If you set a Screen Time passcode, you'll need it here. The lock stays on the hub, so it applies again once you grant access in Latch; ask your AI to end it first.")
+        }
+
         Section {
           Button("Reset AI Key", role: .destructive) { confirmingReset = true }
         }
