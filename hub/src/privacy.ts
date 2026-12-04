@@ -19,6 +19,7 @@ export const PRIVACY_HTML = `<!doctype html>
 <ul>
   <li>推送地址（Apple 推送服务分配给这台手机的令牌）和推送环境；</li>
   <li>手机的时区，用来把时间显示成你的本地时间；</li>
+  <li>白名单预设的名字（预设里有哪些 App 只存在手机上）；</li>
   <li>锁机状态：锁到几点、通融到几点、白名单网站；</li>
   <li>最近 24 小时的记录：加锁备注、通融和解锁的理由、进度汇报；</li>
   <li>两把钥匙的哈希值（不存钥匙本身），以及注册时间和手机上次联系中枢的时间。</li>
@@ -38,6 +39,7 @@ export const PRIVACY_HTML = `<!doctype html>
 <ul>
   <li>The push token Apple assigns to your phone, and the push environment;</li>
   <li>Your phone's time zone, used to show times in your local time;</li>
+  <li>The names of your app presets (which apps they contain stays on your phone);</li>
   <li>The lock state: when the lock and any break end, and the allowed websites;</li>
   <li>The log of the last 24 hours: lock notes, reasons for breaks and early unlocks, and progress reports;</li>
   <li>Hashes of your two keys (never the keys themselves), when you registered, and when your phone last contacted the hub.</li>

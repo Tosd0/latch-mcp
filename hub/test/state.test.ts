@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import {
   EMPTY_STATE, InputError, type State,
-  clock, endLock, grantBreak, isLocked, localIso, lock, setAllowedSites,
+  checkPushSize, clock, endLock, grantBreak, isLocked, localIso, lock, setAllowedSites,
 } from '../src/state.ts';
 
 const TZ = 'Asia/Tokyo';
@@ -67,6 +67,66 @@ test('lock：开始时间在未来时，推送写明几点开始', () => {
   const c = lock(EMPTY_STATE, { from: '2026-11-28T22:00:00+09:00', until: '2026-11-28T23:30:00+09:00' }, NOW, TZ);
   assert.deepEqual(c.push, { key: 'lock.scheduled', args: ['22:00', '23:30'] });
   assert.equal(isLocked(c.state, NOW), false);
+});
+
+const DEFAULT = { id: '00000000-0000-4000-8000-000000000001', name: '默认' };
+const STUDY = { id: '00000000-0000-4000-8000-000000000002', name: '学习' };
+const PRESETS = [DEFAULT, STUDY];
+
+test('lock：AI 按名字指定预设，锁定里存 id，名字对不上时报错', () => {
+  const c = lock(EMPTY_STATE, { minutes: 45, preset: '学习' }, NOW, TZ, PRESETS);
+  assert.equal(c.state.lock?.preset, STUDY.id);
+  assert.equal(c.summary, 'Locked until 20:45 using app preset "学习"');
+  assert.deepEqual(c.push, { key: 'lock.minutes', args: ['45', '20:45'] });
+  assert.throws(() => lock(EMPTY_STATE, { minutes: 45, preset: '娱乐' }, NOW, TZ, PRESETS), /Unknown app preset "娱乐"\. The phone has: 默认, 学习/);
+  assert.throws(() => lock(EMPTY_STATE, { minutes: 45, preset: '学习' }, NOW, TZ, []), /has not reported any app presets/);
+  // 手机没报过预设（旧版 App）时不带这个键
+  const plain = lock(EMPTY_STATE, { minutes: 45 }, NOW, TZ, []);
+  assert.equal('preset' in plain.state.lock!, false);
+  assert.equal(plain.summary, 'Locked until 20:45');
+});
+
+test('lock：AI 没指定预设时接着用上一次锁定的那组，没有就用第一组', () => {
+  // 没锁过：第一组
+  const first = lock(EMPTY_STATE, { minutes: 45 }, NOW, TZ, PRESETS);
+  assert.equal(first.state.lock?.preset, DEFAULT.id);
+  assert.equal(first.summary, 'Locked until 20:45 using app preset "默认"');
+  // 指定过一次之后，结束锁定再锁，不指定也还是那组
+  const study = lock(EMPTY_STATE, { minutes: 45, preset: '学习' }, NOW, TZ, PRESETS);
+  assert.equal(study.state.lastPreset, STUDY.id);
+  const ended = endLock(study.state, { reason: '做完了' }, NOW);
+  assert.equal(lock(ended.state, { minutes: 45 }, NOW, TZ, PRESETS).state.lock?.preset, STUDY.id);
+  // 上次那组已经删了：回到第一组
+  assert.equal(lock(ended.state, { minutes: 45 }, NOW, TZ, [DEFAULT]).state.lock?.preset, DEFAULT.id);
+});
+
+test('setAllowedSites：指定预设时只改那组的网站，通用列表不动；已删掉的预设的网站顺手清掉', () => {
+  const s: State = { ...EMPTY_STATE, allowedSites: ['github.com'], presetSites: { gone: ['x.com'] } };
+  const c = setAllowedSites(s, { domains: ['ucd.ie'], preset: '学习' }, NOW, PRESETS);
+  assert.deepEqual(c.state.allowedSites, ['github.com']);
+  assert.deepEqual(c.state.presetSites, { [STUDY.id]: ['ucd.ie'] });
+  assert.equal(c.log.text, '学习: ucd.ie');
+  assert.equal(c.state.version, 1);
+  assert.throws(() => setAllowedSites(s, { domains: ['ucd.ie'], preset: '娱乐' }, NOW, PRESETS), /Unknown app preset/);
+  // 不指定预设时改通用列表；手机没报过预设时不清旧数据
+  const general = setAllowedSites(s, { domains: ['a.com'] }, NOW);
+  assert.deepEqual(general.state.allowedSites, ['a.com']);
+  assert.deepEqual(general.state.presetSites, { gone: ['x.com'] });
+});
+
+test('checkPushSize：状态和记录加起来超过 APNs 上限时拒绝', () => {
+  const domains = Array.from({ length: 49 }, (_, i) => `site-number-${i}.example.com`);
+  const ok = setAllowedSites(EMPTY_STATE, { domains: domains.slice(0, 20) }, NOW);
+  checkPushSize(ok);
+  let s = ok.state;
+  const presets = Array.from({ length: 5 }, (_, i) => ({ id: `00000000-0000-4000-8000-00000000001${i}`, name: `p${i}` }));
+  assert.throws(() => {
+    for (const p of presets) {
+      const c = setAllowedSites(s, { domains, preset: p.name }, NOW, presets);
+      checkPushSize(c);
+      s = c.state;
+    }
+  }, /too large/);
 });
 
 test('grantBreak：不在锁定中时拒绝，超过锁定结束时间时截断', () => {

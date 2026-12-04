@@ -10,7 +10,7 @@ Latch 的服务器：一个 Node 程序，数据存在一个 SQLite 文件里。
 | `/mcp/<AI 钥匙>` | 钥匙在路径里 | 同上，给不能自定义请求头的客户端 |
 | `POST /api/register` | 无 | 新建用户，返回手机钥匙和 AI 钥匙 |
 | `GET /api/state` | 手机钥匙或 AI 钥匙 | 当前状态和最近 24 小时的记录 |
-| `POST /api/device` | 手机钥匙 | 登记推送地址、推送环境和时区 |
+| `POST /api/device` | 手机钥匙 | 登记推送地址、推送环境、时区和 白名单预设的名字（最多 20 个，每个最多 30 字） |
 | `POST /api/reset-ai-key` | 手机钥匙 | 换一把 AI 钥匙，旧的立即失效 |
 | `GET /privacy` | 无 | 隐私政策 |
 

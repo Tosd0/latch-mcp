@@ -1,14 +1,23 @@
 // 锁机状态的纯逻辑：不碰数据库和网络，方便单测。
 // 时间一律以 UTC ISO 字符串存储（绝对时刻），时区只用于给人看的文案。
 
-export type Lock = { from: string; until: string; note?: string };
+// preset 是这次锁定用的那组白名单预设的 id；旧版 App 没报过预设时为空，手机用当时选中的那组。
+export type Lock = { from: string; until: string; note?: string; preset?: string };
 export type Break = { until: string; reason: string };
 export type State = {
   version: number;
   lock: Lock | null;
   break: Break | null;
+  /** 通用的网站白名单：没有单独设过网站的预设用它。 */
   allowedSites: string[];
+  /** 按预设 id 单独设的网站白名单。 */
+  presetSites?: Record<string, string[]>;
+  /** 上一次锁定用的预设 id。锁定结束后 lock 清空，它留着，下次 AI 不指定时接着用。 */
+  lastPreset?: string;
 };
+
+/** 手机上报的一组白名单预设。按 id 对应，改名不会丢掉它的网站和正在用它的锁定；AI 只看得到名字。 */
+export type AppPreset = { id: string; name: string };
 
 export const EMPTY_STATE: State = { version: 0, lock: null, break: null, allowedSites: [] };
 
@@ -19,6 +28,10 @@ export const MAX_SITES = 49;
 export const MAX_LOCK_DAYS = 366;
 // 备注和理由会同时出现在推送的 state 和 log 里，中文一个字 3 字节，太长会顶破 APNs 的 4 KB 上限。
 export const MAX_NOTE = 200;
+export const MAX_PRESETS = 20;
+export const MAX_PRESET_NAME = 30;
+// APNs 整条通知上限 4 KB，aps 部分（标题、loc-key、时间参数）留 300 字节，剩下给 state 和 log。
+export const MAX_PUSH_BYTES = 4096 - 300;
 
 /** 一条记录。text 只放语言无关的原始内容（备注、理由、汇报原文、域名），由手机按系统语言拼成句子。 */
 export type LogEntry = {
@@ -56,9 +69,10 @@ export function parseInstant(input: string, field: string): Date {
 
 export function lock(
   s: State,
-  args: { minutes?: number; until?: string; from?: string; note?: string },
+  args: { minutes?: number; until?: string; from?: string; note?: string; preset?: string },
   now: Date,
   tz: string,
+  presets: AppPreset[] = [], // 手机上报的白名单预设
 ): Change {
   // 用户习惯说「锁 45 分钟」，所以优先用 minutes，省得 AI 自己做时间换算。
   if ((args.minutes === undefined) === (args.until === undefined)) {
@@ -80,18 +94,27 @@ export function lock(
     throw new InputError(`A lock can end at most ${MAX_LOCK_DAYS} days from now`);
   }
   const note = args.note?.trim() || undefined;
+  // 用哪组在加锁这一刻就定下来，写进 lock.preset，锁定期间手机上怎么改别的组都不影响这次。
+  const preset = args.preset ? findPreset(presets, args.preset) : defaultPreset(s, presets);
   const startsLater = from.getTime() > now.getTime();
   const end = clock(until, now, tz);
   return {
     // 新锁定覆盖旧锁定，并清掉通融：重新锁上就是要立刻生效。
-    state: { ...s, version: s.version + 1, lock: { from: from.toISOString(), until: until.toISOString(), note }, break: null },
+    state: {
+      ...s,
+      version: s.version + 1,
+      lock: { from: from.toISOString(), until: until.toISOString(), note, ...(preset && { preset: preset.id }) },
+      break: null,
+      ...(preset && { lastPreset: preset.id }),
+    },
     log: { at: now.toISOString(), kind: 'lock', text: note ?? '', until: until.toISOString() },
     push: startsLater
       ? { key: 'lock.scheduled', args: [clock(from, now, tz), end] }
       : args.minutes !== undefined
         ? { key: 'lock.minutes', args: [String(args.minutes), end] }
         : { key: 'lock.until', args: [end] },
-    summary: startsLater ? `Lock scheduled from ${clock(from, now, tz)} to ${end}` : `Locked until ${end}`,
+    summary: (startsLater ? `Lock scheduled from ${clock(from, now, tz)} to ${end}` : `Locked until ${end}`)
+      + (preset ? ` using app preset "${preset.name}"` : ''),
   };
 }
 
@@ -127,17 +150,53 @@ export function endLock(s: State, args: { reason: string }, now: Date): Change {
 
 const DOMAIN = /^(?=.{1,253}$)([a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?\.)+[a-z]{2,63}$/;
 
-export function setAllowedSites(s: State, args: { domains: string[] }, now: Date): Change {
+export function setAllowedSites(
+  s: State,
+  args: { domains: string[]; preset?: string },
+  now: Date,
+  presets: AppPreset[] = [], // 手机上报的白名单预设
+): Change {
   const domains = [...new Set(args.domains.map((d) => d.trim().toLowerCase()))].filter(Boolean);
   const bad = domains.filter((d) => !DOMAIN.test(d));
   if (bad.length) throw new InputError(`Only bare domains are accepted (no https:// and no path); invalid: ${bad.join(', ')}`);
   if (domains.length > MAX_SITES) throw new InputError(`At most ${MAX_SITES} allowed sites; got ${domains.length}`);
+  const preset = args.preset ? findPreset(presets, args.preset) : undefined;
+  // 顺手丢掉手机上已经删掉的预设的网站，它们也占推送的 4 KB。手机还没报过预设时不清，免得把数据清光。
+  const presetSites = Object.fromEntries(
+    Object.entries(s.presetSites ?? {}).filter(([id]) => !presets.length || presets.some((p) => p.id === id)),
+  );
+  if (preset) presetSites[preset.id] = domains;
+  const list = domains.join(', ') || '(none)';
   return {
-    state: { ...s, version: s.version + 1, allowedSites: domains },
-    log: { at: now.toISOString(), kind: 'sites', text: domains.join(',') },
+    state: { ...s, version: s.version + 1, allowedSites: preset ? s.allowedSites : domains, presetSites },
+    log: { at: now.toISOString(), kind: 'sites', text: (preset ? `${preset.name}: ` : '') + domains.join(',') },
     push: { key: 'sites.updated', args: [] },
-    summary: `Allowed sites set to: ${domains.join(', ') || '(none)'}`,
+    summary: preset
+      ? `Allowed sites for app preset "${preset.name}" set to: ${list}`
+      : `Allowed sites set to: ${list}. App presets without their own list use these`,
   };
+}
+
+/** AI 不指定时用哪组：接着用上一次锁定的那组；没锁过或那组已经删了，用手机列表里的第一组（只有一组时就是它）。 */
+export function defaultPreset(s: State, presets: AppPreset[]): AppPreset | undefined {
+  return presets.find((p) => p.id === s.lastPreset) ?? presets[0];
+}
+
+/** 按名字找 AI 指定的预设。对不上就报错，免得锁上之后放行的不是 AI 以为的那组。 */
+function findPreset(presets: AppPreset[], name: string): AppPreset {
+  const found = presets.find((p) => p.name === name);
+  if (found) return found;
+  throw new InputError(presets.length
+    ? `Unknown app preset "${name}". The phone has: ${presets.map((p) => p.name).join(', ')}`
+    : 'The phone has not reported any app presets yet; leave preset out');
+}
+
+/** 整个状态和这条记录要随推送下发，超过 APNs 的上限就整条发不出去，所以在写入之前就拒绝。 */
+export function checkPushSize(change: Change): void {
+  const bytes = new TextEncoder().encode(JSON.stringify({ state: change.state, log: change.log })).length;
+  if (bytes > MAX_PUSH_BYTES) {
+    throw new InputError('This change would make the push to the phone too large (over 4 KB). There are too many allowed websites across the app presets; remove some first');
+  }
 }
 
 // ---- 时间显示 ----

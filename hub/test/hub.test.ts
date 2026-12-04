@@ -207,6 +207,64 @@ test('get_status：没登记时区按 UTC，返回最近 24 小时记录（本�
   assert.match(status.phoneLastSeen, /\+08:00$/);
 });
 
+const DEFAULT = { id: '00000000-0000-4000-8000-000000000001', name: '默认' };
+const STUDY = { id: '00000000-0000-4000-8000-000000000002', name: '学习' };
+
+test('白名单预设：手机登记的预设出现在 get_status 里，加锁时定下的预设和它的网站随状态下发', async () => {
+  const { hub } = newHub();
+  const { appKey, aiKey } = await register(hub);
+  let status = JSON.parse((await callTool(hub, aiKey, 'get_status')).text);
+  assert.deepEqual(status.appPresets, []);
+  const device = (presets = [DEFAULT, STUDY]) => postDevice(hub, appKey, { env: 'sandbox', tz: 'UTC', presets });
+  assert.equal((await device()).status, 204);
+  await callTool(hub, aiKey, 'set_allowed_sites', { domains: ['github.com'] });
+  await callTool(hub, aiKey, 'set_allowed_sites', { domains: ['ucd.ie'], preset: '学习' });
+  status = JSON.parse((await callTool(hub, aiKey, 'get_status')).text);
+  assert.deepEqual(status.appPresets, [
+    { name: '默认', isDefault: true, allowedSites: null },
+    { name: '学习', isDefault: false, allowedSites: ['ucd.ie'] },
+  ]);
+
+  const r = await callTool(hub, aiKey, 'lock', { minutes: 30, preset: '学习' });
+  assert.equal(r.isError, false);
+  assert.match(r.text, /using app preset "学习"/);
+  const state = await getState(hub, appKey);
+  assert.equal(state.lock.preset, STUDY.id);
+  assert.deepEqual(state.presetSites, { [STUDY.id]: ['ucd.ie'] });
+  assert.equal(JSON.parse((await callTool(hub, aiKey, 'get_status')).text).lock.preset, '学习');
+  assert.equal((await callTool(hub, aiKey, 'lock', { minutes: 30, preset: '娱乐' })).isError, true);
+
+  // 结束后再锁、不指定：接着用上次那组
+  await callTool(hub, aiKey, 'end_lock', { reason: '测试' });
+  await callTool(hub, aiKey, 'lock', { minutes: 30 });
+  assert.equal((await getState(hub, appKey)).lock.preset, STUDY.id);
+
+  // 按 id 对应：改名之后锁定和网站都还在，get_status 显示新名字
+  await device([DEFAULT, { ...STUDY, name: '复习' }]);
+  status = JSON.parse((await callTool(hub, aiKey, 'get_status')).text);
+  assert.deepEqual(status.appPresets[1], { name: '复习', isDefault: true, allowedSites: ['ucd.ie'] });
+  assert.equal(status.lock.preset, '复习');
+});
+
+test('POST /api/device：白名单预设的个数、id、名字长度、空白和重复都要校验', async () => {
+  const { hub } = newHub();
+  const { appKey } = await register(hub);
+  const post = (presets: unknown) => postDevice(hub, appKey, { env: 'sandbox', tz: 'UTC', presets });
+  const p = (i: number, name = `p${i}`) => ({ id: `00000000-0000-4000-8000-${String(i).padStart(12, '0')}`, name });
+  assert.equal((await post('默认')).status, 400);
+  assert.equal((await post(['默认'])).status, 400);
+  assert.equal((await post([{ id: 'nope', name: '默认' }])).status, 400);
+  assert.equal((await post([p(1, '')])).status, 400);
+  assert.equal((await post([p(1, ' 学习')])).status, 400);
+  assert.equal((await post([p(1, '学习'), p(2, '学习')])).status, 400);
+  assert.equal((await post([p(1), { ...p(1), name: 'other' }])).status, 400);
+  assert.equal((await post([p(1, 'a'.repeat(31))])).status, 400);
+  assert.equal((await post(Array.from({ length: 21 }, (_, i) => p(i)))).status, 400);
+  // 长度按字符算：30 个 emoji 是 60 个 UTF-16 单位，也算 30
+  assert.equal((await post([p(100, '📚'.repeat(30)), ...Array.from({ length: 19 }, (_, i) => p(i))])).status, 204);
+  assert.equal((await post([])).status, 204);
+});
+
 test('POST /api/device：校验环境、时区和推送地址格式', async () => {
   const { hub } = newHub();
   const { appKey } = await register(hub);

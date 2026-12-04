@@ -2,7 +2,7 @@
 // APNs 只收 HTTP/2，Node 自带的 fetch 只会 HTTP/1.1，所以用 node:http2 发。
 
 import http2 from 'node:http2';
-import type { LogEntry, PushText, State } from './state.ts';
+import type { AppPreset, LogEntry, PushText, State } from './state.ts';
 
 export type ApnsConfig = {
   APNS_KEY?: string; // .p8 文件的完整内容
@@ -16,6 +16,7 @@ export type Device = {
   pushToken?: string;
   env: 'sandbox' | 'production';
   tz: string;
+  presets?: AppPreset[]; // 手机上的白名单预设；旧版 App 不传
 };
 
 // Apple 要求令牌 20–60 分钟刷新一次，签得太勤会被 429 拒绝，所以缓存 45 分钟。

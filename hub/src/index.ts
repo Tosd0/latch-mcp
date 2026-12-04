@@ -10,13 +10,16 @@ import {
 } from './db.ts';
 import { PRIVACY_HTML } from './privacy.ts';
 import {
-  type Change, InputError, type State,
-  endLock, grantBreak, isLocked, isValidTimeZone, localIso, lock, setAllowedSites, MAX_LOCK_DAYS, MAX_NOTE,
+  type AppPreset, type Change, InputError, type State,
+  checkPushSize, defaultPreset, endLock, grantBreak, isLocked, isValidTimeZone, localIso, lock, setAllowedSites,
+  MAX_LOCK_DAYS, MAX_NOTE, MAX_PRESET_NAME, MAX_PRESETS,
 } from './state.ts';
 
 const INSTRUCTIONS = `This server controls whether the user's iPhone is locked. The user tends to pick up the phone without thinking; you decide when to lock it, until when, and whether to grant a break.
 - Call get_status before acting: it tells you the current time (use its time zone), whether the phone is locked, and the reports and break requests from the last 24 hours.
-- While locked, every app and website is blocked except the apps the user allowed on the phone and the sites in allowedSites.
+- The user keeps several app presets on the phone (appPresets in get_status). Each is a set of allowed apps plus its allowed websites: its own list, or the general allowedSites when its list is null.
+- While locked, every app and website is blocked except the apps and websites of the app preset used by that lock.
+- When the task clearly matches a preset, e.g. a study preset for studying, pass its name as lock's preset. If you leave it out, the lock uses the preset marked isDefault: the one used by the previous lock, or the first one. The preset is fixed when the lock is set.
 - When the user asks for a break, use the recent log to decide whether to grant one and for how long. The reason is recorded, so it is visible in later conversations too.
 - When the user reports progress, record it with add_report.
 - Users usually say things like "lock for 45 minutes"; pass that as lock's minutes parameter.
@@ -31,6 +34,18 @@ const notFound = () => new Response('Not found', { status: 404 });
 const unknownKey = () => new Response('Not found', { status: 404, headers: { 'latch-error': 'unknown-key' } });
 const reply = (text: string, isError = false) => ({ content: [{ type: 'text' as const, text }], isError });
 
+/**
+ * 白名单预设：id 是手机生成的 UUID；名字原样存、原样比对，所以首尾带空格的直接拒绝，不替手机改名。
+ * 名字长度按字符（码点）数。id 和名字都不能重复。
+ */
+function validPresets(p: unknown): p is AppPreset[] {
+  if (!Array.isArray(p) || p.length > MAX_PRESETS) return false;
+  const ok = p.every((x) =>
+    typeof x?.id === 'string' && /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(x.id) &&
+    typeof x.name === 'string' && x.name !== '' && x.name.trim() === x.name && [...x.name].length <= MAX_PRESET_NAME);
+  return ok && new Set(p.map((x) => x.id)).size === p.length && new Set(p.map((x) => x.name)).size === p.length;
+}
+
 function bearer(req: Request): string | null {
   return /^Bearer (\S+)$/i.exec(req.headers.get('authorization') ?? '')?.[1] ?? null;
 }
@@ -38,13 +53,14 @@ function bearer(req: Request): string | null {
 export function createHub(db: DatabaseSync, apns: ApnsConfig) {
   // ---- MCP 工具 ----
 
-  async function applyChange(userId: string, make: (s: State, now: Date, tz: string) => Change) {
+  async function applyChange(userId: string, make: (s: State, now: Date, tz: string, device: Device | null) => Change) {
     const now = new Date();
     let result: { change: Change; device: Device | null };
     try {
       result = transaction(db, () => {
         const user = getUser(db, userId)!;
-        const change = make(user.state, now, user.device?.tz ?? 'UTC');
+        const change = make(user.state, now, user.device?.tz ?? 'UTC', user.device);
+        checkPushSize(change);
         saveState(db, userId, change.state);
         addLog(db, userId, change.log);
         return { change, device: user.device };
@@ -68,30 +84,36 @@ export function createHub(db: DatabaseSync, apns: ApnsConfig) {
     const now = new Date();
     const t = now.getTime();
     const tz = user.device?.tz ?? 'UTC';
+    const presets = user.device?.presets ?? [];
     const show = (iso: string) => localIso(new Date(iso), tz);
     return {
       now: localIso(now, tz),
       timeZone: tz,
       locked: isLocked(state, now),
       lock: state.lock && Date.parse(state.lock.until) > t
-        ? { from: show(state.lock.from), until: show(state.lock.until), note: state.lock.note }
+        ? { from: show(state.lock.from), until: show(state.lock.until), note: state.lock.note, preset: presets.find((p) => p.id === state.lock?.preset)?.name }
         : null,
       break: state.break && Date.parse(state.break.until) > t
         ? { until: show(state.break.until), reason: state.break.reason }
         : null,
       allowedSites: state.allowedSites,
+      appPresets: presets.map((p) => ({
+        name: p.name,
+        isDefault: p.id === defaultPreset(state, presets)?.id,
+        allowedSites: state.presetSites?.[p.id] ?? null,
+      })),
       phoneLastSeen: user.lastSeenAt ? show(user.lastSeenAt) : 'never',
       recentLog: recentLog(db, userId, now).map((e) => ({ ...e, at: show(e.at), ...(e.until && { until: show(e.until) }) })),
     };
   }
 
   function buildServer(userId: string): McpServer {
-    const server = new McpServer({ name: 'latch', version: '0.2.0' }, { instructions: INSTRUCTIONS });
+    const server = new McpServer({ name: 'latch', version: '0.3.0' }, { instructions: INSTRUCTIONS });
 
     server.registerTool(
       'get_status',
       {
-        description: 'Show the current time, whether the phone is locked, the lock and break end times, allowed websites, when the phone last synced, and the log of the last 24 hours (reports, locks, breaks).',
+        description: 'Show the current time, whether the phone is locked, the lock and break end times, allowed websites, the app presets on the phone, when the phone last synced, and the log of the last 24 hours (reports, locks, breaks).',
         annotations: { readOnlyHint: true },
       },
       async () => reply(JSON.stringify(status(userId), null, 2)),
@@ -106,9 +128,11 @@ export function createHub(db: DatabaseSync, apns: ApnsConfig) {
           until: z.string().optional().describe('When the lock ends, ISO 8601 with a UTC offset, e.g. 2026-11-28T23:00:00+09:00'),
           from: z.string().optional().describe('When the lock starts, same format; defaults to now'),
           note: z.string().max(MAX_NOTE).optional().describe('What the lock is for, e.g. "finish the report". Shown on the phone\'s block screen, so it can be written as a line to the user'),
+          // zod 按 UTF-16 计长度，emoji 占两个单位，所以放宽一倍；真正的校验是名字必须和手机上报的一致。
+          preset: z.string().max(MAX_PRESET_NAME * 2).optional().describe('Which set of allowed apps to use during this lock: one of appPresets from get_status. Omit to use the preset marked isDefault in get_status (the one used by the previous lock, or the first one).'),
         }),
       },
-      async (args) => applyChange(userId, (s, now, tz) => lock(s, args, now, tz)),
+      async (args) => applyChange(userId, (s, now, tz, device) => lock(s, args, now, tz, device?.presets)),
     );
 
     server.registerTool(
@@ -148,12 +172,13 @@ export function createHub(db: DatabaseSync, apns: ApnsConfig) {
     server.registerTool(
       'set_allowed_sites',
       {
-        description: 'Set the websites that stay reachable while locked. Pass the complete list; it replaces the current one, so check get_status first.',
+        description: 'Set the websites that stay reachable while locked, either for one app preset or the general list used by presets without their own. Pass the complete list; it replaces the current one, so check get_status first.',
         inputSchema: z.object({
           domains: z.array(z.string()).describe('Bare domains, e.g. ["docs.python.org", "developer.apple.com"]'),
+          preset: z.string().max(MAX_PRESET_NAME * 2).optional().describe('Name of the app preset whose list to set, one of appPresets from get_status. Omit to set the general allowedSites'),
         }),
       },
-      async (args) => applyChange(userId, (s, now) => setAllowedSites(s, args, now)),
+      async (args) => applyChange(userId, (s, now, _tz, device) => setAllowedSites(s, args, now, device?.presets)),
     );
 
     return server;
@@ -183,15 +208,17 @@ export function createHub(db: DatabaseSync, apns: ApnsConfig) {
   async function postDevice(req: Request, userId: string): Promise<Response> {
     const body = (await req.json().catch(() => null)) as Partial<Device> | null;
     const pushToken = body?.pushToken;
+    const presets = body?.presets as unknown;
     if (
       !body ||
       (body.env !== 'sandbox' && body.env !== 'production') ||
       typeof body.tz !== 'string' || !isValidTimeZone(body.tz) ||
-      (pushToken !== undefined && (typeof pushToken !== 'string' || !/^[0-9a-f]{32,256}$/i.test(pushToken)))
+      (pushToken !== undefined && (typeof pushToken !== 'string' || !/^[0-9a-f]{32,256}$/i.test(pushToken))) ||
+      (presets !== undefined && !validPresets(presets))
     ) {
       return new Response('Bad request', { status: 400 });
     }
-    saveDevice(db, userId, { pushToken, env: body.env, tz: body.tz });
+    saveDevice(db, userId, { pushToken, env: body.env, tz: body.tz, presets });
     return new Response(null, { status: 204 });
   }
 
