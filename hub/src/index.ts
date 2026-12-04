@@ -11,7 +11,7 @@ import {
 import { PRIVACY_HTML } from './privacy.ts';
 import {
   type AppPreset, type Change, InputError, type State,
-  checkPushSize, defaultPreset, endLock, grantBreak, isLocked, isValidTimeZone, localIso, lock, setAllowedSites,
+  checkPushSize, defaultPreset, endLock, grantBreak, isLocked, isValidTimeZone, localIso, lock, lockEnd, setAllowedSites,
   MAX_LOCK_DAYS, MAX_NOTE, MAX_PRESET_NAME, MAX_PRESETS,
 } from './state.ts';
 
@@ -23,6 +23,7 @@ const INSTRUCTIONS = `This server controls whether the user's iPhone is locked. 
 - When the user asks for a break, use the recent log to decide whether to grant one and for how long. The reason is recorded, so it is visible in later conversations too.
 - When the user reports progress, record it with add_report.
 - Users usually say things like "lock for 45 minutes"; pass that as lock's minutes parameter.
+- When the user wants to stay locked until a task is done rather than for a set time, lock with indefinite: true. Such a lock has until null and never ends by itself: call end_lock once the user is done.
 - When you need a specific time, use ISO 8601 with a UTC offset, based on the now value from get_status.`;
 
 const REGISTER_LIMIT = 10; // 同一 IP 每小时最多注册几次
@@ -90,8 +91,8 @@ export function createHub(db: DatabaseSync, apns: ApnsConfig) {
       now: localIso(now, tz),
       timeZone: tz,
       locked: isLocked(state, now),
-      lock: state.lock && Date.parse(state.lock.until) > t
-        ? { from: show(state.lock.from), until: show(state.lock.until), note: state.lock.note, preset: presets.find((p) => p.id === state.lock?.preset)?.name }
+      lock: state.lock && lockEnd(state.lock) > t
+        ? { from: show(state.lock.from), until: state.lock.until ? show(state.lock.until) : null, note: state.lock.note, preset: presets.find((p) => p.id === state.lock?.preset)?.name }
         : null,
       break: state.break && Date.parse(state.break.until) > t
         ? { until: show(state.break.until), reason: state.break.reason }
@@ -122,10 +123,11 @@ export function createHub(db: DatabaseSync, apns: ApnsConfig) {
     server.registerTool(
       'lock',
       {
-        description: 'Lock the phone. Users usually say how long, so use minutes; use until only when the user names an end time. Give exactly one of the two. Replaces any existing lock and clears any break.',
+        description: 'Lock the phone. Users usually say how long, so use minutes; use until only when the user names an end time; use indefinite: true to keep it locked until you call end_lock. Give exactly one of the three. Replaces any existing lock and clears any break.',
         inputSchema: z.object({
           minutes: z.number().int().positive().max(MAX_LOCK_DAYS * 24 * 60).optional().describe('How many minutes to lock, counted from now (or from `from`)'),
           until: z.string().optional().describe('When the lock ends, ISO 8601 with a UTC offset, e.g. 2026-11-28T23:00:00+09:00'),
+          indefinite: z.boolean().optional().describe('true for a lock with no end time: it stays locked until you call end_lock'),
           from: z.string().optional().describe('When the lock starts, same format; defaults to now'),
           note: z.string().max(MAX_NOTE).optional().describe('What the lock is for, e.g. "finish the report". Shown on the phone\'s block screen, so it can be written as a line to the user'),
           // zod 按 UTF-16 计长度，emoji 占两个单位，所以放宽一倍；真正的校验是名字必须和手机上报的一致。

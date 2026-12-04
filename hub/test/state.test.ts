@@ -54,6 +54,26 @@ test('lock：按分钟锁，从现在起算；minutes 和 until 必须且只能�
   assert.throws(() => lock(EMPTY_STATE, { minutes: 0 }, NOW, TZ), InputError);
 });
 
+test('lock：indefinite 不限时，一直锁到 end_lock；必须显式传，和 minutes / until 互斥', () => {
+  const c = lock(EMPTY_STATE, { indefinite: true, note: '写完报告' }, NOW, TZ);
+  assert.equal('until' in c.state.lock!, false);
+  assert.deepEqual(c.push, { key: 'lock.indefinite', args: [] });
+  assert.deepEqual(c.log, { at: NOW.toISOString(), kind: 'lock', text: '写完报告' });
+  assert.equal(isLocked(c.state, at('2027-11-28T20:00:00+09:00')), true); // 一年后照样锁着
+
+  // 通融不被截断，结束后自动锁回去；end_lock 随时能结束
+  const onBreak = grantBreak(c.state, { minutes: 90, reason: '吃饭' }, NOW, TZ).state;
+  assert.equal(onBreak.break?.until, at('2026-11-28T21:30:00+09:00').toISOString());
+  assert.equal(isLocked(onBreak, at('2026-11-28T21:30:00+09:00')), true);
+  assert.equal(endLock(c.state, { reason: '做完了' }, at('2027-11-28T20:00:00+09:00')).state.lock, null);
+
+  const later = lock(EMPTY_STATE, { indefinite: true, from: '2026-11-28T22:00:00+09:00' }, NOW, TZ);
+  assert.deepEqual(later.push, { key: 'lock.scheduled.indefinite', args: ['22:00'] });
+  assert.throws(() => lock(EMPTY_STATE, { indefinite: true, from: '2030-01-01T00:00:00+09:00' }, NOW, TZ), InputError);
+  assert.throws(() => lock(EMPTY_STATE, { indefinite: true, minutes: 45 }, NOW, TZ), InputError);
+  assert.throws(() => lock(EMPTY_STATE, { indefinite: false }, NOW, TZ), InputError);
+});
+
 test('lock：结束时间最远一年左右，超大的数也报校验说明而不是存进去', () => {
   assert.doesNotThrow(() => lock(EMPTY_STATE, { minutes: 365 * 24 * 60 }, NOW, TZ));
   // 不拦的话会存成 +192159-… 这种六位年份，手机解析不了

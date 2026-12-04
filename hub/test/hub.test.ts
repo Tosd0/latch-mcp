@@ -189,6 +189,12 @@ test('MCP：推送失败时工具结果说明手机下次打开 App 时同步；
   const bad = await callTool(hub, aiKey, 'lock', { until: '2026-01-01T00:00:00' });
   assert.equal(bad.isError, true);
   assert.match(bad.text, /UTC offset/);
+
+  // 不限时的锁定在 get_status 里 until 是 null，AI 据此知道要自己 end_lock。
+  assert.match((await callTool(hub, aiKey, 'lock', { indefinite: true })).text, /no end time.*end_lock/);
+  const st = JSON.parse((await callTool(hub, aiKey, 'get_status', {})).text);
+  assert.equal(st.locked, true);
+  assert.equal(st.lock.until, null);
 });
 
 test('get_status：没登记时区按 UTC，返回最近 24 小时记录（本地时间）', async () => {

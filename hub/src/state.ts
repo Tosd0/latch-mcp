@@ -2,7 +2,8 @@
 // 时间一律以 UTC ISO 字符串存储（绝对时刻），时区只用于给人看的文案。
 
 // preset 是这次锁定用的那组白名单预设的 id；旧版 App 没报过预设时为空，手机用当时选中的那组。
-export type Lock = { from: string; until: string; note?: string; preset?: string };
+// until 为空表示不限时：一直锁到 AI 调 end_lock。
+export type Lock = { from: string; until?: string; note?: string; preset?: string };
 export type Break = { until: string; reason: string };
 export type State = {
   version: number;
@@ -49,11 +50,16 @@ export type Change = { state: State; log: LogEntry; push: PushText; summary: str
 
 export class InputError extends Error {}
 
+/** 锁定结束的时刻（毫秒），不限时的锁定是 Infinity。 */
+export function lockEnd(lock: Lock): number {
+  return lock.until ? Date.parse(lock.until) : Infinity;
+}
+
 /** 当前是否锁定：在锁定时间段内，且不在通融时间内。 */
 export function isLocked(s: State, now: Date): boolean {
   if (!s.lock) return false;
   const t = now.getTime();
-  const inLock = Date.parse(s.lock.from) <= t && t < Date.parse(s.lock.until);
+  const inLock = Date.parse(s.lock.from) <= t && t < lockEnd(s.lock);
   const onBreak = s.break !== null && t < Date.parse(s.break.until);
   return inLock && !onBreak;
 }
@@ -69,64 +75,73 @@ export function parseInstant(input: string, field: string): Date {
 
 export function lock(
   s: State,
-  args: { minutes?: number; until?: string; from?: string; note?: string; preset?: string },
+  args: { minutes?: number; until?: string; indefinite?: boolean; from?: string; note?: string; preset?: string },
   now: Date,
   tz: string,
   presets: AppPreset[] = [], // 手机上报的白名单预设
 ): Change {
   // 用户习惯说「锁 45 分钟」，所以优先用 minutes，省得 AI 自己做时间换算。
-  if ((args.minutes === undefined) === (args.until === undefined)) {
-    throw new InputError('Give exactly one of minutes or until');
-  }
+  // 不限时要显式传 indefinite: true，不能靠三个都不传来表示：AI 漏传参数时不该变成一直锁着。
+  const given = [args.minutes !== undefined, args.until !== undefined, args.indefinite === true].filter(Boolean).length;
+  if (given !== 1) throw new InputError('Give exactly one of minutes, until, or indefinite: true');
   if (args.minutes !== undefined && (!Number.isInteger(args.minutes) || args.minutes <= 0)) {
     throw new InputError('minutes must be a positive integer');
   }
   const from = args.from ? parseInstant(args.from, 'from') : now;
-  const until = args.minutes !== undefined
-    ? new Date(from.getTime() + args.minutes * 60_000)
-    : parseInstant(args.until as string, 'until');
-  if (until.getTime() <= Math.max(now.getTime(), from.getTime())) {
+  const until = args.indefinite
+    ? undefined
+    : args.minutes !== undefined
+      ? new Date(from.getTime() + args.minutes * 60_000)
+      : parseInstant(args.until as string, 'until');
+  if (until && until.getTime() <= Math.max(now.getTime(), from.getTime())) {
     throw new InputError('until must be later than now and later than from');
   }
   // 超大的时间会存成 +192159-… 这种六位年份，手机解析不了，就再也同步不上；用 !(≤) 顺带挡住溢出成 NaN 的情况。
+  // 不限时的锁定没有结束时间，就拿开始时间来挡。
   const limit = now.getTime() + MAX_LOCK_DAYS * 86400_000;
-  if (!(until.getTime() <= limit)) {
-    throw new InputError(`A lock can end at most ${MAX_LOCK_DAYS} days from now`);
+  if (!((until ?? from).getTime() <= limit)) {
+    throw new InputError(`A lock can ${until ? 'end' : 'start'} at most ${MAX_LOCK_DAYS} days from now`);
   }
   const note = args.note?.trim() || undefined;
   // 用哪组在加锁这一刻就定下来，写进 lock.preset，锁定期间手机上怎么改别的组都不影响这次。
   const preset = args.preset ? findPreset(presets, args.preset) : defaultPreset(s, presets);
   const startsLater = from.getTime() > now.getTime();
-  const end = clock(until, now, tz);
+  const start = clock(from, now, tz);
+  const end = until ? clock(until, now, tz) : '';
+  const untilIso = until && { until: until.toISOString() };
   return {
     // 新锁定覆盖旧锁定，并清掉通融：重新锁上就是要立刻生效。
     state: {
       ...s,
       version: s.version + 1,
-      lock: { from: from.toISOString(), until: until.toISOString(), note, ...(preset && { preset: preset.id }) },
+      lock: { from: from.toISOString(), ...untilIso, note, ...(preset && { preset: preset.id }) },
       break: null,
       ...(preset && { lastPreset: preset.id }),
     },
-    log: { at: now.toISOString(), kind: 'lock', text: note ?? '', until: until.toISOString() },
-    push: startsLater
-      ? { key: 'lock.scheduled', args: [clock(from, now, tz), end] }
-      : args.minutes !== undefined
-        ? { key: 'lock.minutes', args: [String(args.minutes), end] }
-        : { key: 'lock.until', args: [end] },
-    summary: (startsLater ? `Lock scheduled from ${clock(from, now, tz)} to ${end}` : `Locked until ${end}`)
+    log: { at: now.toISOString(), kind: 'lock', text: note ?? '', ...untilIso },
+    push: !until
+      ? startsLater ? { key: 'lock.scheduled.indefinite', args: [start] } : { key: 'lock.indefinite', args: [] }
+      : startsLater
+        ? { key: 'lock.scheduled', args: [start, end] }
+        : args.minutes !== undefined
+          ? { key: 'lock.minutes', args: [String(args.minutes), end] }
+          : { key: 'lock.until', args: [end] },
+    summary: (!until
+      ? `${startsLater ? `Lock scheduled from ${start}` : 'Locked'} with no end time; it stays locked until you call end_lock`
+      : startsLater ? `Lock scheduled from ${start} to ${end}` : `Locked until ${end}`)
       + (preset ? ` using app preset "${preset.name}"` : ''),
   };
 }
 
 export function grantBreak(s: State, args: { minutes: number; reason: string }, now: Date, tz: string): Change {
   const t = now.getTime();
-  if (!s.lock || t < Date.parse(s.lock.from) || t >= Date.parse(s.lock.until)) {
+  if (!s.lock || t < Date.parse(s.lock.from) || t >= lockEnd(s.lock)) {
     throw new InputError('Not inside a lock period, so there is nothing to grant a break from');
   }
   if (!Number.isInteger(args.minutes) || args.minutes <= 0) throw new InputError('minutes must be a positive integer');
   const reason = args.reason.trim();
   if (!reason) throw new InputError('A break needs a reason');
-  const until = new Date(Math.min(t + args.minutes * 60_000, Date.parse(s.lock.until)));
+  const until = new Date(Math.min(t + args.minutes * 60_000, lockEnd(s.lock)));
   const end = clock(until, now, tz);
   return {
     state: { ...s, version: s.version + 1, break: { until: until.toISOString(), reason } },
@@ -137,7 +152,7 @@ export function grantBreak(s: State, args: { minutes: number; reason: string }, 
 }
 
 export function endLock(s: State, args: { reason: string }, now: Date): Change {
-  if (!s.lock || now.getTime() >= Date.parse(s.lock.until)) throw new InputError('There is no lock to end');
+  if (!s.lock || now.getTime() >= lockEnd(s.lock)) throw new InputError('There is no lock to end');
   const reason = args.reason.trim();
   if (!reason) throw new InputError('Ending a lock early needs a reason');
   return {
