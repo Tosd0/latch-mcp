@@ -81,6 +81,16 @@
         }
       }
     },
+    "Break until %@, then locked again" : {
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "通融到 %@，之后继续锁定"
+          }
+        }
+      }
+    },
     "Break until %@, then locked until %@" : {
       "localizations" : {
         "zh-Hans" : {
@@ -311,12 +321,32 @@
         }
       }
     },
+    "Locked since %@, no end time" : {
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%@ 起锁定，不限时"
+          }
+        }
+      }
+    },
     "Locked until %@" : {
       "localizations" : {
         "zh-Hans" : {
           "stringUnit" : {
             "state" : "translated",
             "value" : "锁到 %@"
+          }
+        }
+      }
+    },
+    "Locks at %@, no end time" : {
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%@ 开始锁，不限时"
           }
         }
       }
@@ -657,6 +687,24 @@
         }
       }
     },
+    "lock.indefinite" : {
+      "comment" : "Push notification loc-key sent by the hub.",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Locked, no end time"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "已锁定，不限时"
+          }
+        }
+      }
+    },
     "lock.minutes" : {
       "comment" : "Push notification loc-key sent by the hub.",
       "extractionState" : "manual",
@@ -689,6 +737,24 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "%1$@ 开始锁，到 %2$@"
+          }
+        }
+      }
+    },
+    "lock.scheduled.indefinite" : {
+      "comment" : "Push notification loc-key sent by the hub.",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Locks at %1$@, no end time"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%1$@ 开始锁，不限时"
           }
         }
       }

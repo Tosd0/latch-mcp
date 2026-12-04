@@ -69,9 +69,28 @@ private let base = at("2026-11-28T11:00:00Z")
   let s = LockState(version: 1, lock: .init(from: base, until: end), pause: .init(until: pauseEnd, reason: "x"))
   #expect(s.phase(at: base.addingTimeInterval(-60)) == .scheduled(from: base, until: end))
   #expect(s.phase(at: base.addingTimeInterval(60)) == .paused(until: pauseEnd, lockUntil: end))
-  #expect(s.phase(at: pauseEnd) == .locked(until: end))
+  #expect(s.phase(at: pauseEnd) == .locked(since: base, until: end))
   #expect(s.phase(at: end) == .free)
   #expect(LockState.empty.phase(at: base) == .free)
+}
+
+@Test func indefiniteLockNeverEndsByItself() throws {
+  // 中枢对不限时的锁定不下发 until。
+  let json = #"{"version":1,"lock":{"from":"2026-11-28T11:00:00.000Z"},"break":null,"allowedSites":[]}"#
+  let s = try LockState.decode(Data(json.utf8))
+  #expect(s.lock?.until == nil)
+  #expect(try LockState.decode(s.encoded()) == s)
+  let farFuture = base.addingTimeInterval(400 * 86400)
+  #expect(s.isLocked(at: farFuture))
+  #expect(s.phase(at: farFuture) == .locked(since: base, until: nil))
+  #expect(s.phase(at: base.addingTimeInterval(-60)) == .scheduled(from: base, until: nil))
+  #expect(s.upcomingChanges(after: base) == [])  // 没有结束时刻要登记
+
+  let pauseEnd = base.addingTimeInterval(600)
+  let paused = LockState(version: 2, lock: s.lock, pause: .init(until: pauseEnd, reason: "x"))
+  #expect(paused.phase(at: base.addingTimeInterval(60)) == .paused(until: pauseEnd, lockUntil: nil))
+  #expect(paused.upcomingChanges(after: base) == [pauseEnd])
+  #expect(paused.isLocked(at: pauseEnd))
 }
 
 @Test func messagePrefersNoteThenFallback() {

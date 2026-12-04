@@ -4,15 +4,21 @@ import Foundation
 public struct LockState: Codable, Equatable, Sendable {
   public struct Lock: Codable, Equatable, Sendable {
     public var from: Date
-    public var until: Date
+    /// nil 表示不限时：一直锁到 AI 结束锁定。
+    public var until: Date?
     public var note: String?
     /// 这次锁定用的白名单预设的 id（加锁时定下）；nil 表示用用户在 App 里选中的那组。
     public var preset: String?
-    public init(from: Date, until: Date, note: String? = nil, preset: String? = nil) {
+    public init(from: Date, until: Date?, note: String? = nil, preset: String? = nil) {
       self.from = from
       self.until = until
       self.note = note
       self.preset = preset
+    }
+
+    /// 是否已经过了结束时间；不限时的锁定永远不会自己结束。
+    public func hasEnded(at now: Date) -> Bool {
+      until.map { now >= $0 } ?? false
     }
   }
 
@@ -58,7 +64,7 @@ public struct LockState: Codable, Equatable, Sendable {
 
   /// 当前是否锁定：在 [from, until) 之内，且不在通融时间内。和中枢的 isLocked 是同一条规则。
   public func isLocked(at now: Date) -> Bool {
-    guard let lock, lock.from <= now, now < lock.until else { return false }
+    guard let lock, lock.from <= now, !lock.hasEnded(at: now) else { return false }
     return !(pause.map { now < $0.until } ?? false)
   }
 
@@ -153,17 +159,18 @@ extension LockState {
   }
 
   /// 当前处在哪个阶段。只给结构化结果，文字由 App 和遮罩扩展按系统语言拼。
+  /// 结束时间为 nil 的是不限时的锁定。
   public enum Phase: Equatable, Sendable {
     case free
-    case scheduled(from: Date, until: Date)
-    case paused(until: Date, lockUntil: Date)
-    case locked(until: Date)
+    case scheduled(from: Date, until: Date?)
+    case paused(until: Date, lockUntil: Date?)
+    case locked(since: Date, until: Date?)
   }
 
   public func phase(at now: Date) -> Phase {
-    guard let lock, now < lock.until else { return .free }
+    guard let lock, !lock.hasEnded(at: now) else { return .free }
     if now < lock.from { return .scheduled(from: lock.from, until: lock.until) }
     if let pause, now < pause.until { return .paused(until: pause.until, lockUntil: lock.until) }
-    return .locked(until: lock.until)
+    return .locked(since: lock.from, until: lock.until)
   }
 }
