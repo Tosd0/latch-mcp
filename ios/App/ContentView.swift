@@ -14,9 +14,12 @@ struct ContentView: View {
       SettingsView()
         .tabItem { Label("Settings", systemImage: "gearshape") }
     }
-    .familyActivityPicker(isPresented: $model.pickingApps, selection: $model.whitelist)
-    .onChange(of: model.pickingApps) { _, picking in
-      if !picking { model.saveWhitelist() }
+    .familyActivityPicker(
+      isPresented: Binding(get: { model.editingPresetID != nil }, set: { if !$0 { model.editingPresetID = nil } }),
+      selection: $model.editingSelection
+    )
+    .onChange(of: model.editingPresetID) { old, new in
+      if old != nil, new == nil { model.savePresets() }
     }
     .onChange(of: scenePhase, initial: true) { _, phase in
       if phase == .active { Task { await model.refresh() } }

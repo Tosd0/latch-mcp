@@ -11,6 +11,8 @@ enum AppGroup {
     FileManager.default.containerURL(forSecurityApplicationGroupIdentifier: id)!
   }
   private static var stateFile: URL { dir.appending(path: "state.json") }
+  private static var presetsFile: URL { dir.appending(path: "presets.json") }
+  /// 只有一组白名单时的旧文件，还没有 presets.json 时读它当第一组。
   private static var whitelistFile: URL { dir.appending(path: "whitelist.json") }
   private static var messageFile: URL { dir.appending(path: "message.txt") }
   private static var historyFile: URL { dir.appending(path: "history.json") }
@@ -24,10 +26,18 @@ enum AppGroup {
     do { try state.encoded().write(to: stateFile, options: .atomic) } catch { print("保存状态失败：\(error)") }
   }
 
-  /// 用户在系统选择器里勾的白名单 App。令牌是不透明的，只有本机能用，所以不经过中枢。
-  static func loadWhitelist() -> FamilyActivitySelection {
-    (try? JSONDecoder().decode(FamilyActivitySelection.self, from: Data(contentsOf: whitelistFile)))
+  /// 白名单预设。还没存过时，用旧的单份白名单（没有就是空的）当第一组。
+  static func loadPresets() -> Presets {
+    if let presets = try? JSONDecoder().decode(Presets.self, from: Data(contentsOf: presetsFile)), !presets.items.isEmpty {
+      return presets
+    }
+    let old = (try? JSONDecoder().decode(FamilyActivitySelection.self, from: Data(contentsOf: whitelistFile)))
       ?? FamilyActivitySelection()
+    return Presets(items: [Preset(name: String(localized: "Default"), selection: old)])
+  }
+
+  static func savePresets(_ presets: Presets) {
+    do { try JSONEncoder().encode(presets).write(to: presetsFile, options: .atomic) } catch { print("保存白名单预设失败：\(error)") }
   }
 
   /// 锁定时遮罩上的默认文案，在 App 里设置；AI 加锁时写了备注就显示备注。
@@ -37,12 +47,6 @@ enum AppGroup {
 
   static func saveMessage(_ text: String) {
     do { try Data(text.utf8).write(to: messageFile, options: .atomic) } catch { print("保存默认文案失败：\(error)") }
-  }
-
-  static func saveWhitelist(_ selection: FamilyActivitySelection) {
-    do { try JSONEncoder().encode(selection).write(to: whitelistFile, options: .atomic) } catch {
-      print("保存白名单失败：\(error)")
-    }
   }
 
   /// 本地历史，按时间升序。

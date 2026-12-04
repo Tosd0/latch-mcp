@@ -16,8 +16,9 @@ final class Model {
   // 读出错先当没有，真正要用时 ensureKeys 会再读一次，出错就报同步失败。
   private(set) var aiKey = try? Keychain.get("aiKey")
   private var appKey = try? Keychain.get("appKey")
-  var whitelist = AppGroup.loadWhitelist()
-  var pickingApps = false
+  var presets = AppGroup.loadPresets()
+  /// 正在系统选择器里编辑哪一组白名单；nil 表示选择器没开。
+  var editingPresetID: UUID?
   var message = AppGroup.loadMessage() {
     didSet { AppGroup.saveMessage(message) }
   }
@@ -25,7 +26,7 @@ final class Model {
   private(set) var screenTimeApproved = AuthorizationCenter.shared.authorizationStatus == .approved
   private(set) var notificationStatus = UNAuthorizationStatus.notDetermined
   var notificationsAllowed: Bool { [.authorized, .provisional, .ephemeral].contains(notificationStatus) }
-  var isReady: Bool { screenTimeApproved && notificationsAllowed && !whitelist.applicationTokens.isEmpty }
+  var isReady: Bool { screenTimeApproved && notificationsAllowed && presets.items.contains { !$0.selection.applicationTokens.isEmpty } }
 
   /// 推送地址存起来，每次登记设备都带上，免得拿到新地址之前的那次登记把旧地址冲掉。
   var pushToken: String? = UserDefaults.standard.string(forKey: "pushToken") {
@@ -108,7 +109,7 @@ final class Model {
 
   private func registerDevice() async {
     guard let appKey else { return }
-    do { try await Hub.registerDevice(appKey: appKey, pushToken: pushToken) } catch { print("登记设备失败：\(error)") }
+    do { try await Hub.registerDevice(appKey: appKey, pushToken: pushToken, presets: presets) } catch { print("登记设备失败：\(error)") }
   }
 
   /// 通知扩展改了本地文件后，App 在前台时用这个刷新界面。
@@ -143,9 +144,65 @@ final class Model {
     notificationStatus = await UNUserNotificationCenter.current().notificationSettings().authorizationStatus
   }
 
-  func saveWhitelist() {
-    AppGroup.saveWhitelist(whitelist)
+  // MARK: - 白名单预设
+
+  /// 选择器绑定的是正在编辑的那组。
+  var editingSelection: FamilyActivitySelection {
+    get { presets.items.first { $0.id == editingPresetID }?.selection ?? FamilyActivitySelection() }
+    set {
+      guard let i = presets.items.firstIndex(where: { $0.id == editingPresetID }) else { return }
+      presets.items[i].selection = newValue
+    }
+  }
+
+  /// 存盘、按新白名单重算遮罩，再把名字报给中枢，AI 加锁时才能按名字挑。
+  /// 选择器开着时每勾一下都会改 presets，所以不放在 didSet 里，等选择器关了再存。
+  func savePresets() {
+    AppGroup.savePresets(presets)
     Sync.run()
+    Task { await registerDevice() }
+  }
+
+  /// 这次锁定（包括还没开始的）用的那组。加锁时就定下了，锁定结束前不能编辑、改名、删除，
+  /// 不然往这组里加 App 就等于把锁绕开了。
+  var lockedPresetID: UUID? {
+    guard let id = state.lock?.preset, state.phase(at: .now) != .free else { return nil }
+    return presets.items.first { $0.id.uuidString == id }?.id
+  }
+
+  func editPreset(_ id: UUID) {
+    guard id != lockedPresetID else { return }
+    editingPresetID = id
+  }
+
+  /// 新建一组并直接打开选择器。名字不合规（空的、重名）时什么都不做，返回 false。
+  @discardableResult
+  func addPreset(named raw: String) -> Bool {
+    guard presets.items.count < PresetRules.maxCount,
+      let name = PresetRules.clean(raw, taken: presets.items.map(\.name))
+    else { return false }
+    let preset = Preset(name: name)
+    presets.items.append(preset)
+    savePresets()
+    editingPresetID = preset.id
+    return true
+  }
+
+  @discardableResult
+  func renamePreset(_ id: UUID, to raw: String) -> Bool {
+    guard id != lockedPresetID, let i = presets.items.firstIndex(where: { $0.id == id }),
+      let name = PresetRules.clean(raw, taken: presets.items.filter { $0.id != id }.map(\.name))
+    else { return false }
+    presets.items[i].name = name
+    savePresets()
+    return true
+  }
+
+  /// 最后一组不能删。
+  func deletePreset(_ id: UUID) {
+    guard presets.items.count > 1, id != lockedPresetID else { return }
+    presets.items.removeAll { $0.id == id }
+    savePresets()
   }
 
   // MARK: - 设置

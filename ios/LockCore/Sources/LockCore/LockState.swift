@@ -6,10 +6,13 @@ public struct LockState: Codable, Equatable, Sendable {
     public var from: Date
     public var until: Date
     public var note: String?
-    public init(from: Date, until: Date, note: String? = nil) {
+    /// 这次锁定用的白名单预设的 id（加锁时定下）；nil 表示用用户在 App 里选中的那组。
+    public var preset: String?
+    public init(from: Date, until: Date, note: String? = nil, preset: String? = nil) {
       self.from = from
       self.until = until
       self.note = note
+      self.preset = preset
     }
   }
 
@@ -25,18 +28,30 @@ public struct LockState: Codable, Equatable, Sendable {
   public var version: Int
   public var lock: Lock?
   public var pause: Pause?
+  /// 通用的网站白名单：没有单独设过网站的预设用它。
   public var allowedSites: [String]
+  /// 按预设 id 单独设的网站白名单。旧中枢没有这个字段。
+  public var presetSites: [String: [String]]?
 
   enum CodingKeys: String, CodingKey {
-    case version, lock, allowedSites
+    case version, lock, allowedSites, presetSites
     case pause = "break"  // break 是 Swift 关键字
   }
 
-  public init(version: Int, lock: Lock? = nil, pause: Pause? = nil, allowedSites: [String] = []) {
+  public init(
+    version: Int, lock: Lock? = nil, pause: Pause? = nil, allowedSites: [String] = [],
+    presetSites: [String: [String]]? = nil
+  ) {
     self.version = version
     self.lock = lock
     self.pause = pause
     self.allowedSites = allowedSites
+    self.presetSites = presetSites
+  }
+
+  /// 某组预设放行的网站：单独设过就用它自己的，没设过用通用的。
+  public func sites(forPreset id: String) -> [String] {
+    presetSites?[id] ?? allowedSites
   }
 
   public static let empty = LockState(version: 0)

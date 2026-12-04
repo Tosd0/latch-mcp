@@ -54,8 +54,8 @@ enum Hub {
     return (try LockState.decode(data), try LogEntry.decodeLog(fromStateResponse: data))
   }
 
-  /// 登记推送地址和手机当前时区，中枢据此推送、按本地时间显示。
-  static func registerDevice(appKey: String, pushToken: String?) async throws {
+  /// 登记推送地址、手机当前时区和白名单预设（id 和名字），中枢据此推送、按本地时间显示，AI 加锁时按名字挑预设。
+  static func registerDevice(appKey: String, pushToken: String?, presets: Presets) async throws {
     #if DEBUG
       let env = "sandbox"  // Xcode 直接装的开发版走 APNs 沙盒
     #else
@@ -63,7 +63,11 @@ enum Hub {
     #endif
     var req = request("api/device", appKey: appKey, method: "POST")
     req.setValue("application/json", forHTTPHeaderField: "Content-Type")
-    var body: [String: String] = ["env": env, "tz": TimeZone.current.identifier]
+    var body: [String: Any] = [
+      "env": env,
+      "tz": TimeZone.current.identifier,
+      "presets": presets.items.map { ["id": $0.id.uuidString, "name": $0.name] },
+    ]
     body["pushToken"] = pushToken
     req.httpBody = try JSONSerialization.data(withJSONObject: body)
     _ = try await send(req, expect: 204)

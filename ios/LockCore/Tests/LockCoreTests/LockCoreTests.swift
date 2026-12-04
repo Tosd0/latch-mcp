@@ -149,3 +149,27 @@ private let base = at("2026-11-28T11:00:00Z")
   #expect(LockState.activityName(for: base, timeZone: shanghai) != LockState.activityName(for: base, timeZone: dublin))
   #expect(LockState.activityName(for: base) != LockState.activityName(for: base.addingTimeInterval(60)))
 }
+
+@Test func decodesLockPresetAndPresetSites() throws {
+  let json = #"""
+    {"version":1,"lock":{"from":"2026-11-28T11:00:00.000Z","until":"2026-11-28T14:00:00.000Z","preset":"P2"},
+     "break":null,"allowedSites":["github.com"],"presetSites":{"P2":["ucd.ie"]}}
+    """#
+  let s = try LockState.decode(Data(json.utf8))
+  #expect(s.lock?.preset == "P2")
+  #expect(try LockState.decode(s.encoded()) == s)
+  // 单独设过网站的预设用自己的，没设过的用通用的
+  #expect(s.sites(forPreset: "P2") == ["ucd.ie"])
+  #expect(s.sites(forPreset: "P1") == ["github.com"])
+}
+
+@Test func presetNameFollowsHubRules() {
+  #expect(PresetRules.clean("  学习 \n", taken: []) == "学习")
+  #expect(PresetRules.clean("   ", taken: []) == nil)
+  #expect(PresetRules.clean("学习", taken: ["学习"]) == nil)
+  // 上限按码位算：👨‍👩‍👧 是 1 个字符、5 个码位，6 个刚好 30，第 7 个放不下，也不会被截成半个
+  let family = "👨‍👩‍👧"
+  #expect(PresetRules.clean(String(repeating: family, count: 7), taken: []) == String(repeating: family, count: 6))
+  // 截断处是空格时去掉
+  #expect(PresetRules.clean(String(repeating: "a", count: 29) + " b", taken: []) == String(repeating: "a", count: 29))
+}

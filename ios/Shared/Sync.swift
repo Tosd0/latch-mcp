@@ -28,9 +28,10 @@ enum Sync {
       return
     }
     // `.all` 不作用于本 App 自己，所以不会把自己锁在外面。
-    store.shield.applicationCategories = .all(except: AppGroup.loadWhitelist().applicationTokens)
+    let preset = AppGroup.loadPresets().preset(id: state.lock?.preset)
+    store.shield.applicationCategories = .all(except: preset.selection.applicationTokens)
     // 放行 localhost：有些 App 内部加载本地网页，不放行就会打开了却用不了。
-    let sites = Set((state.allowedSites + ["localhost"]).map { WebDomain(domain: $0) })
+    let sites = Set((state.sites(forPreset: preset.id.uuidString) + ["localhost"]).map { WebDomain(domain: $0) })
     store.webContent.blockedByFilter = .all(except: sites)
   }
 
