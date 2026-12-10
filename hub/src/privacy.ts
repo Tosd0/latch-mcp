@@ -22,7 +22,7 @@ export const PRIVACY_HTML = `<!doctype html>
   <li>白名单预设的名字（预设里有哪些 App 只存在手机上）；</li>
   <li>锁机状态：锁到几点、通融到几点、白名单网站；</li>
   <li>最近 24 小时的记录：加锁备注、通融和解锁的理由、进度汇报；</li>
-  <li>两把钥匙的哈希值（不存钥匙本身），以及注册时间和手机上次联系中枢的时间。</li>
+  <li>两个密钥的哈希值（不存密钥本身），以及注册时间和手机上次联系中枢的时间。</li>
 </ul>
 <h2>保存多久</h2>
 <ul>
@@ -31,7 +31,7 @@ export const PRIVACY_HTML = `<!doctype html>
   <li>IP 地址只在内存里用来限制注册频率，不写入数据库。</li>
 </ul>
 <h2>谁能看到</h2>
-<p>你的数据只有持有你钥匙的一方能读到：手机上的 App，以及你填了 AI 钥匙的 AI 客户端。你交给 AI 客户端的内容受该客户端自己的隐私政策约束。</p>
+<p>你的数据只有持有你密钥的一方能读到：手机上的 App，以及你填了 AI 密钥的 AI 客户端。你交给 AI 客户端的内容受该客户端自己的隐私政策约束。</p>
 
 <h1>Latch Privacy Policy</h1>
 <p>Latch has no accounts and does not collect your name, email, phone number, or anything else that identifies you.</p>
