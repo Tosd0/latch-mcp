@@ -6,7 +6,23 @@ import Foundation
 struct Preset: Codable, Identifiable {
   var id = UUID()
   var name: String
-  var selection = FamilyActivitySelection()
+  var selection = FamilyActivitySelection.allowList()
+}
+
+extension FamilyActivitySelection {
+  /// 选择器用的空白名单。遮罩只按单个 App 放行（见 Sync），所以勾一整个类别时要把里面的 App 逐个展开进
+  /// applicationTokens，否则只存下类别，等于什么都没放行。
+  static func allowList() -> Self { .init(includeEntireCategory: true) }
+
+  /// 旧版存下的选择没开这个选项；打开选择器前换成开了的，已选的保留。
+  func expandingCategories() -> Self {
+    guard !includeEntireCategory else { return self }
+    var copy = Self.allowList()
+    copy.applicationTokens = applicationTokens
+    copy.categoryTokens = categoryTokens
+    copy.webDomainTokens = webDomainTokens
+    return copy
+  }
 }
 
 /// 预设只是分组，用哪组由 AI 加锁时决定（不指定就接着用上次那组），手机上没有「选中」的概念。

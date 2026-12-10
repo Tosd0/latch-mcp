@@ -32,7 +32,7 @@ enum AppGroup {
       return presets
     }
     let old = (try? JSONDecoder().decode(FamilyActivitySelection.self, from: Data(contentsOf: whitelistFile)))
-      ?? FamilyActivitySelection()
+      ?? .allowList()
     return Presets(items: [Preset(name: String(localized: "Default"), selection: old)])
   }
 

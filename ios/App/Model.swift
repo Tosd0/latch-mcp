@@ -148,7 +148,7 @@ final class Model {
 
   /// 选择器绑定的是正在编辑的那组。
   var editingSelection: FamilyActivitySelection {
-    get { presets.items.first { $0.id == editingPresetID }?.selection ?? FamilyActivitySelection() }
+    get { (presets.items.first { $0.id == editingPresetID }?.selection ?? .allowList()).expandingCategories() }
     set {
       guard let i = presets.items.firstIndex(where: { $0.id == editingPresetID }) else { return }
       presets.items[i].selection = newValue
