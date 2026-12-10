@@ -1,0 +1,12 @@
+{
+  "images" : [
+    {
+      "filename" : "guide-en-2.jpg",
+      "idiom" : "universal"
+    }
+  ],
+  "info" : {
+    "author" : "xcode",
+    "version" : 1
+  }
+}

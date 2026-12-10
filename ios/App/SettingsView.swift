@@ -53,6 +53,10 @@ struct SettingsView: View {
         Section {
           Link("Source Code", destination: URL(string: "https://github.com/Tosd0/latch-mcp")!)
           Link("Privacy Policy", destination: URL(string: "https://api.latchmcp.cn/privacy")!)
+          // 国区上架要求在 App 里显眼处标出 App 备案号。
+          Link(destination: URL(string: "https://beian.miit.gov.cn/")!) {
+            LabeledContent("ICP Filing", value: "京ICP备2026087440号-1A")
+          }
         }
       }
       .navigationTitle("Settings")

@@ -21,6 +21,26 @@
         }
       }
     },
+    "1. Open claude.ai/plugins, tap Add in the top-right corner, then Add custom connector." : {
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "1. 打开 claude.ai/plugins，点右上角的「添加」，再点「添加自定义连接器」。"
+          }
+        }
+      }
+    },
+    "2. On the Home tab, choose Header, then copy the URL and paste it as the server URL. If it says the MCP server wasn't found, ignore it and continue." : {
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "2. 在首页选「请求头」，复制地址，粘贴到服务器地址一栏。如果提示「未找到 MCP 服务器」，忽略继续即可。"
+          }
+        }
+      }
+    },
     "2. Tap Apps With Screen Time Access." : {
       "localizations" : {
         "zh-Hans" : {
@@ -31,12 +51,32 @@
         }
       }
     },
+    "3. For sign-in, choose API key. Keep Send as on Authorization: Bearer, then copy the key and paste it." : {
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "3. 登录方式选「API 密钥」，发送方式保持默认的 Authorization: Bearer，再复制密钥粘贴进去。"
+          }
+        }
+      }
+    },
     "3. Turn off Latch." : {
       "localizations" : {
         "zh-Hans" : {
           "stringUnit" : {
             "state" : "translated",
             "value" : "3. 关掉 Latch。"
+          }
+        }
+      }
+    },
+    "4. Tap Add. Then tell your AI something like the example on the Home tab." : {
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "4. 点「添加」。之后就可以像首页的示例那样跟 AI 说话了。"
           }
         }
       }
@@ -181,6 +221,16 @@
         }
       }
     },
+    "Connect claude.ai" : {
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "连接 claude.ai"
+          }
+        }
+      }
+    },
     "Connecting to the hub" : {
       "localizations" : {
         "zh-Hans" : {
@@ -201,12 +251,22 @@
         }
       }
     },
-    "Copy Header Value" : {
+    "Copy Command" : {
       "localizations" : {
         "zh-Hans" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "复制请求头的值"
+            "value" : "复制指令"
+          }
+        }
+      }
+    },
+    "Copy Key" : {
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "复制密钥"
           }
         }
       }
@@ -321,6 +381,26 @@
         }
       }
     },
+    "How to Connect claude.ai" : {
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "如何连接 claude.ai"
+          }
+        }
+      }
+    },
+    "ICP Filing" : {
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "ICP 备案号"
+          }
+        }
+      }
+    },
     "If you set a Screen Time passcode, you'll need it here. The lock stays on the hub, so it applies again once you grant access in Latch; ask your AI to end it first." : {
       "localizations" : {
         "zh-Hans" : {
@@ -431,6 +511,16 @@
         }
       }
     },
+    "Manual Test" : {
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "手动测试"
+          }
+        }
+      }
+    },
     "Method" : {
       "localizations" : {
         "zh-Hans" : {
@@ -501,6 +591,16 @@
         }
       }
     },
+    "Open claude.ai" : {
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "打开 claude.ai"
+          }
+        }
+      }
+    },
     "Privacy Policy" : {
       "localizations" : {
         "zh-Hans" : {
@@ -556,7 +656,7 @@
         "zh-Hans" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "重置 AI 钥匙"
+            "value" : "重置 AI 密钥"
           }
         }
       }
@@ -566,7 +666,17 @@
         "zh-Hans" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "重置 AI 钥匙？"
+            "value" : "重置 AI 密钥？"
+          }
+        }
+      }
+    },
+    "Run this command in a terminal on your computer to lock your phone for 1 minute." : {
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "在电脑终端中运行这条指令，可测试锁机 1 分钟。"
           }
         }
       }
@@ -636,7 +746,7 @@
         "zh-Hans" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "旧钥匙会立即失效，记得回 AI 那边更新地址或请求头。"
+            "value" : "旧密钥会立即失效，记得回 AI 那边更新地址或请求头。"
           }
         }
       }

@@ -206,7 +206,8 @@ private struct AISection: View {
           }
           VStack(alignment: .leading, spacing: 8) {
             secret("Authorization: Bearer ", key: key)
-            CopyButton(title: "Copy Header Value", value: "Bearer \(key)")
+            // 只复制钥匙本身：claude.ai 的「API 密钥」登录方式会自己加上 Bearer 前缀。
+            CopyButton(title: "Copy Key", value: key)
           }
         case .url:
           VStack(alignment: .leading, spacing: 8) {
@@ -217,6 +218,7 @@ private struct AISection: View {
       } else {
         Text("Connecting to the hub").foregroundStyle(.secondary)
       }
+      NavigationLink("How to Connect claude.ai") { ClaudeGuide() }
     } header: {
       Text("Set Up Your AI")
     } footer: {
@@ -230,6 +232,26 @@ private struct AISection: View {
     } footer: {
       Text("Once connected, tell your AI something like this.")
     }
+
+    if let key = model.aiKey {
+      Section {
+        VStack(alignment: .leading, spacing: 8) {
+          Text(verbatim: Self.testCommand(key: String(repeating: "•", count: 12)))
+            .font(.caption.monospaced())
+          CopyButton(title: "Copy Command", value: Self.testCommand(key: key))
+        }
+      } header: {
+        Text("Manual Test")
+      } footer: {
+        Text("Run this command in a terminal on your computer to lock your phone for 1 minute.")
+      }
+    }
+  }
+
+  /// 不经过 AI、直接调 MCP 的加锁工具。中枢是无状态的，不用先握手。
+  private static func testCommand(key: String) -> String {
+    let body = #"{"jsonrpc":"2.0","id":1,"method":"tools/call","params":{"name":"lock","arguments":{"minutes":1}}}"#
+    return "curl \(Hub.mcpURL.absoluteString) -H 'Authorization: Bearer \(key)' -H 'Content-Type: application/json' -H 'Accept: application/json, text/event-stream' -d '\(body)'"
   }
 
   /// 钥匙默认打码，点一下显示。
@@ -259,6 +281,44 @@ private struct ExampleRow: View {
         Spacer()
         Image(systemName: copied ? "checkmark" : "doc.on.doc").foregroundStyle(.secondary)
       }
+    }
+  }
+}
+
+/// 在 claude.ai 里添加 Latch 连接器的步骤。截图按 App 当前语言取 guide-<zh|en>-<步骤>，缺图就只显示文字。
+private struct ClaudeGuide: View {
+  private let lang = Bundle.main.preferredLocalizations.first?.hasPrefix("zh") == true ? "zh" : "en"
+
+  var body: some View {
+    List {
+      Section {
+        Text("1. Open claude.ai/plugins, tap Add in the top-right corner, then Add custom connector.")
+        Link("Open claude.ai", destination: URL(string: "https://claude.ai/plugins")!)
+        screenshot(1)
+      }
+      Section {
+        Text("2. On the Home tab, choose Header, then copy the URL and paste it as the server URL. If it says the MCP server wasn't found, ignore it and continue.")
+        screenshot(2)
+      }
+      Section {
+        Text("3. For sign-in, choose API key. Keep Send as on Authorization: Bearer, then copy the key and paste it.")
+        screenshot(3)
+      }
+      Section {
+        Text("4. Tap Add. Then tell your AI something like the example on the Home tab.")
+      }
+    }
+    .navigationTitle("Connect claude.ai")
+    .navigationBarTitleDisplayMode(.inline)
+  }
+
+  @ViewBuilder private func screenshot(_ step: Int) -> some View {
+    if let image = UIImage(named: "guide-\(lang)-\(step)") {
+      Image(uiImage: image)
+        .resizable()
+        .scaledToFit()
+        .clipShape(RoundedRectangle(cornerRadius: 12))
+        .accessibilityHidden(true)  // 内容和上面的文字一致
     }
   }
 }
