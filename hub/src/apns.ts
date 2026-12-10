@@ -64,6 +64,22 @@ function post(origin: string, path: string, headers: Record<string, string>, bod
   });
 }
 
+/**
+ * 连接断了就重试，最多 3 次。中枢在国内，连 Apple 推送服务的跨境线路偶尔会在请求发出前断开。
+ * APNs 回了状态码（哪怕是错误）不重试；万一重复送达，apns-collapse-id 会让手机上只留一条。
+ */
+async function postWithRetry(...args: Parameters<typeof post>): ReturnType<typeof post> {
+  for (let attempt = 1; ; attempt++) {
+    try {
+      return await post(...args);
+    } catch (e) {
+      console.error(`APNs attempt ${attempt} failed: ${(e as Error).message}`);
+      if (attempt >= 3) throw e;
+      await new Promise((r) => setTimeout(r, 500 * attempt));
+    }
+  }
+}
+
 /** 发一条带完整状态和这条记录的可见通知。成功返回 null，失败返回给 AI 看的原因。 */
 export async function pushState(
   cfg: ApnsConfig, device: Device | null, text: PushText, state: State, log: LogEntry,
@@ -72,7 +88,7 @@ export async function pushState(
   if (!device?.pushToken) return 'the phone has not registered for push yet';
   const origin = cfg.APNS_ORIGIN ?? (device.env === 'production' ? 'https://api.push.apple.com' : 'https://api.sandbox.push.apple.com');
   try {
-    const res = await post(origin, `/3/device/${device.pushToken}`, {
+    const res = await postWithRetry(origin, `/3/device/${device.pushToken}`, {
       authorization: `bearer ${await providerToken(cfg as Required<ApnsConfig>)}`,
       'apns-topic': cfg.APNS_TOPIC,
       'apns-push-type': 'alert',

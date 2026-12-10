@@ -69,3 +69,23 @@ test('pushState：没配置密钥或没登记推送地址时不发请求，直�
   assert.match(await pushState(cfg, { env: 'sandbox', tz: 'UTC' }, text, EMPTY_STATE, log) ?? '', /not registered/);
   assert.match(await pushState(cfg, null, text, EMPTY_STATE, log) ?? '', /not registered/);
 });
+
+test('pushState：连接中途断开会重试，连断 3 次才报错', async () => {
+  const stub = await apnsStub();
+  const { pem } = await testKeyPair();
+  const cfg = { APNS_KEY: pem, APNS_KEY_ID: 'K', APNS_TEAM_ID: 'T', APNS_TOPIC: 'com.example.latch', APNS_ORIGIN: stub.origin };
+  const device = { pushToken: 'ab'.repeat(32), env: 'sandbox' as const, tz: 'UTC' };
+  const text = { key: 'lock.ended', args: [] };
+  const log = { at: '2026-11-28T12:00:00.000Z', kind: 'end' as const, text: '' };
+  try {
+    stub.drop = 2;
+    assert.equal(await pushState(cfg, device, text, EMPTY_STATE, log), null);
+    assert.equal(stub.received.length, 1);
+
+    stub.drop = 3;
+    assert.match(await pushState(cfg, device, text, EMPTY_STATE, log) ?? '', /APNs request failed/);
+    assert.equal(stub.received.length, 1);
+  } finally {
+    await stub.close();
+  }
+});
