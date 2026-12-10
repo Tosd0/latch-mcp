@@ -17,7 +17,7 @@ settings:
     MARKETING_VERSION: "1.0.0"
     # 只上 iPhone：上架后再去掉 iPad 支持会被 App Store 拒，反过来以后再加 iPad 没问题。
     # XcodeGen 的 iOS 预设在每个 target 上都设了 "1,2"，所以每个 target 的 settings 里各写一遍 TARGETED_DEVICE_FAMILY。
-    CURRENT_PROJECT_VERSION: "1"
+    CURRENT_PROJECT_VERSION: "2"
     SWIFT_EMIT_LOC_STRINGS: YES
     LOCALIZATION_PREFERS_STRING_CATALOGS: YES
   configs:
