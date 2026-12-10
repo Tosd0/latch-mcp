@@ -46,7 +46,7 @@ private struct ChecklistSection: View {
 
   var body: some View {
     Section {
-      if model.isReady {
+      if model.isReady || Self.screenshotMode {
         Label("Ready", systemImage: "checkmark.circle.fill").foregroundStyle(.green)
       } else {
         item("Allow Screen Time", done: model.screenTimeApproved) { await model.requestScreenTime() }
@@ -57,6 +57,13 @@ private struct ChecklistSection: View {
       }
     }
   }
+
+  /// 截 App Store 图时模拟器拿不到屏幕时间授权（要输设备密码），开发版加启动参数 -LatchScreenshots 直接显示「已就绪」。
+  #if DEBUG
+  private static let screenshotMode = ProcessInfo.processInfo.arguments.contains("-LatchScreenshots")
+  #else
+  private static let screenshotMode = false
+  #endif
 
   private func item(_ title: LocalizedStringKey, done: Bool, action: @escaping () async -> Void) -> some View {
     Button {

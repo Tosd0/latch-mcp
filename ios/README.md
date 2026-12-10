@@ -32,4 +32,5 @@ open Latch.xcodeproj                        # 选真机，Run
 | `cd LockCore && swift test` | 跑纯计算的单测 |
 | `xcodegen` | 改了 `project.yml` 或增删文件后重新生成工程 |
 | `xcodebuild -project Latch.xcodeproj -scheme Latch -destination 'generic/platform=iOS' CODE_SIGNING_ALLOWED=NO build` | 不签名编译全部 target |
+| `scripts/app-store-screenshots.sh <目录>` | 在新建的模拟器上截 App Store 图，中英文各一套 |
 | `swift scripts/icon.swift <目录>` | 重画图标，输出 `ios.png`（满幅方形）放进 `App/Assets.xcassets`；另有几张对比稿和 `mac.png`，不用管 |

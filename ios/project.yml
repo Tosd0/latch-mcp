@@ -153,3 +153,16 @@ targets:
       base:
         PRODUCT_BUNDLE_IDENTIFIER: cc.yukine.latch.shield
         TARGETED_DEVICE_FAMILY: "1"
+
+  # App Store 截图用的 UI 测试，不进正式版。
+  LatchScreenshots:
+    type: bundle.ui-testing
+    platform: iOS
+    sources: [Screenshots]
+    dependencies:
+      - target: Latch
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: cc.yukine.latch.screenshots
+        GENERATE_INFOPLIST_FILE: YES
+        TARGETED_DEVICE_FAMILY: "1"
