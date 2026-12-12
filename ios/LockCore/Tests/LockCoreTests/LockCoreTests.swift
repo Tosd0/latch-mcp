@@ -192,3 +192,53 @@ private let base = at("2026-11-28T11:00:00Z")
   // 截断处是空格时去掉
   #expect(PresetRules.clean(String(repeating: "a", count: 29) + " b", taken: []) == String(repeating: "a", count: 29))
 }
+
+// MARK: - 统计与网站差异
+
+private func minute(_ m: Double) -> Date { base.addingTimeInterval(m * 60) }
+
+@Test func timelineSubtractsBreaksAndHonorsOverrides() {
+  let log: [LogEntry] = [
+    .init(at: minute(0), kind: .lock, text: "", until: minute(60)),
+    .init(at: minute(10), kind: .pause, text: "x", until: minute(20)),  // 通融 10 分钟
+    .init(at: minute(30), kind: .lock, text: "", until: minute(90)),  // 覆盖旧锁定，延长到 90
+    .init(at: minute(40), kind: .pause, text: "y", until: minute(70)),
+    .init(at: minute(50), kind: .end, text: "z"),  // 提前解锁，打断第二次通融
+    .init(at: minute(55), kind: .report, text: "r"),
+  ]
+  let t = LockTimeline(log, now: minute(200))
+  let all = DateInterval(start: minute(-1), end: minute(300))
+  let s = t.summary(in: all)
+  // 锁着的：0–10、20–40；通融：10–20、40–50
+  #expect(s == .init(lockedTime: 30 * 60, locks: 2, breaks: 2, breakTime: 20 * 60, earlyUnlocks: 1))
+  #expect(t.lockedTime(in: DateInterval(start: minute(5), end: minute(25))) == 10 * 60)
+}
+
+@Test func timelineStartsScheduledLocksAtFromAndClipsToNow() throws {
+  // 预约的锁从 from 算起；不限时的锁算到现在。旧记录没有 from，从下指令时算起。
+  let json = #"[{"at":"2026-11-28T11:00:00.000Z","kind":"lock","text":"","from":"2026-11-28T12:00:00.000Z"}]"#
+  let log = try LogEntry.decodeList(Data(json.utf8))
+  #expect(log[0].from == minute(60))
+  #expect(try LogEntry.decodeList(LogEntry.encodeList(log)) == log)
+  let t = LockTimeline(log, now: minute(90))
+  #expect(t.locked == [DateInterval(start: minute(60), end: minute(90))])
+  // 次数按开始时刻落在哪段算
+  #expect(t.summary(in: DateInterval(start: minute(0), end: minute(30))).locks == 0)
+  #expect(t.summary(in: DateInterval(start: minute(30), end: minute(90))).locks == 1)
+}
+
+@Test func sitesDiffComparesWithPreviousListOfSamePreset() {
+  let log: [LogEntry] = [
+    .init(at: minute(0), kind: .sites, text: "a.com,b.com"),
+    .init(at: minute(1), kind: .sites, text: "学习: ucd.ie"),
+    .init(at: minute(2), kind: .sites, text: "b.com,c.com"),
+    .init(at: minute(3), kind: .sites, text: "学习: "),
+  ]
+  #expect(log[1].sites?.preset == "学习")
+  #expect(log[2].sites?.preset == nil)
+  let diffs = LogEntry.sitesDiffs(log)
+  // 每组第一次没有可比的
+  #expect(diffs[log[0].key] == nil && diffs[log[1].key] == nil)
+  #expect(diffs[log[2].key]?.lines == [.init(domain: "a.com", change: .removed), .init(domain: "b.com", change: .kept), .init(domain: "c.com", change: .added)])
+  #expect(diffs[log[3].key]?.lines == [.init(domain: "ucd.ie", change: .removed)])
+}

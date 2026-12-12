@@ -60,6 +60,7 @@ struct SettingsView: View {
         }
       }
       .navigationTitle("Settings")
+      .toolbarTitleDisplayMode(.inlineLarge)
       .confirmationDialog("Reset AI Key?", isPresented: $confirmingReset, titleVisibility: .visible) {
         Button("Reset", role: .destructive) {
           Task {

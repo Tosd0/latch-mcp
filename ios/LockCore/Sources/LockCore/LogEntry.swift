@@ -12,12 +12,15 @@ public struct LogEntry: Codable, Hashable, Sendable {
   public var kind: Kind
   public var text: String
   public var until: Date?
+  /// 预约锁定的开始时刻，只有开始晚于 `at` 的锁定才有；旧中枢和旧记录没有。
+  public var from: Date?
 
-  public init(at: Date, kind: Kind, text: String, until: Date? = nil) {
+  public init(at: Date, kind: Kind, text: String, until: Date? = nil, from: Date? = nil) {
     self.at = at
     self.kind = kind
     self.text = text
     self.until = until
+    self.from = from
   }
 
   /// 同一毫秒、同一类型算同一条。中枢的时间只精确到毫秒，按毫秒比才不会被浮点误差拆成两条。

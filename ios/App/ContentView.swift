@@ -11,6 +11,8 @@ struct ContentView: View {
         .tabItem { Label("Home", systemImage: "lock") }
       HistoryView()
         .tabItem { Label("History", systemImage: "clock") }
+      StatsView()
+        .tabItem { Label("Stats", systemImage: "chart.bar") }
       SettingsView()
         .tabItem { Label("Settings", systemImage: "gearshape") }
     }
@@ -46,5 +48,13 @@ struct CopyButton: View {
     }
     .buttonStyle(.bordered)
     .controlSize(.large)
+  }
+}
+
+extension View {
+  /// 列表第一组没有组标题时，系统仍按有标题留出一截空白，标题下面就空着。去掉这截，让内容紧贴标题。
+  func tightTop() -> some View {
+    contentMargins(.top, 0, for: .scrollContent)
+      .environment(\.defaultMinListHeaderHeight, 0)
   }
 }

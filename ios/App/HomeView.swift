@@ -19,7 +19,9 @@ struct HomeView: View {
         AISection()
         PresetsSection()
       }
+      .tightTop()
       .navigationTitle("Latch")
+      .toolbarTitleDisplayMode(.inlineLarge)
       .refreshable { await model.refresh() }
     }
   }

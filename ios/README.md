@@ -9,7 +9,7 @@ Latch 的 iPhone 端：首次打开自动向中枢注册，给出填进 AI 的 M
 | `NotificationService/` | 通知扩展：收到中枢推送后加锁或解锁，把记录写进历史 |
 | `Shield/` | 遮罩扩展：被挡住的 App 上显示几点解锁和文案 |
 | `Shared/` | App 和各扩展共用：App Group 文件读写、加锁解锁、登记定时、状态文字、`Localizable.xcstrings` |
-| `LockCore/` | 纯计算（状态和记录的解析、是否锁定、定时时间段、记录合并），能在 Mac 上直接测 |
+| `LockCore/` | 纯计算（状态和记录的解析、是否锁定、定时时间段、记录合并、统计和网站名单增删），能在 Mac 上直接测 |
 
 ## 第一次跑起来
 

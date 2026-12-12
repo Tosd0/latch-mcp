@@ -11,6 +11,16 @@
         }
       }
     },
+    "1 Year" : {
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "1 年"
+          }
+        }
+      }
+    },
     "1. Open Settings and tap Screen Time." : {
       "localizations" : {
         "zh-Hans" : {
@@ -71,12 +81,42 @@
         }
       }
     },
+    "30 Days" : {
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "30 天"
+          }
+        }
+      }
+    },
     "4. Tap Add. Then tell your AI something like the example on the Home tab." : {
       "localizations" : {
         "zh-Hans" : {
           "stringUnit" : {
             "state" : "translated",
             "value" : "4. 点「添加」。之后就可以像首页的示例那样跟 AI 说话了。"
+          }
+        }
+      }
+    },
+    "7 Days" : {
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "7 天"
+          }
+        }
+      }
+    },
+    "90 Days" : {
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "90 天"
           }
         }
       }
@@ -141,6 +181,16 @@
         }
       }
     },
+    "Break Time" : {
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "通融时长"
+          }
+        }
+      }
+    },
     "Break until %@" : {
       "localizations" : {
         "zh-Hans" : {
@@ -167,6 +217,16 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "通融到 %@，之后锁到 %@"
+          }
+        }
+      }
+    },
+    "Breaks" : {
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "通融次数"
           }
         }
       }
@@ -291,6 +351,16 @@
         }
       }
     },
+    "Date" : {
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "日期"
+          }
+        }
+      }
+    },
     "Default" : {
       "localizations" : {
         "zh-Hans" : {
@@ -307,6 +377,16 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "删除"
+          }
+        }
+      }
+    },
+    "Early Unlocks" : {
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "提前解锁次数"
           }
         }
       }
@@ -377,6 +457,26 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "首页"
+          }
+        }
+      }
+    },
+    "Hours" : {
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "小时"
+          }
+        }
+      }
+    },
+    "Hours Locked" : {
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "锁定小时数"
           }
         }
       }
@@ -461,6 +561,16 @@
         }
       }
     },
+    "Locked Time" : {
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "锁定时长"
+          }
+        }
+      }
+    },
     "Locked since %@, no end time" : {
       "localizations" : {
         "zh-Hans" : {
@@ -477,6 +587,16 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "锁到 %@"
+          }
+        }
+      }
+    },
+    "Locks" : {
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "锁定次数"
           }
         }
       }
@@ -561,6 +681,16 @@
         }
       }
     },
+    "No changes" : {
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "没有变化"
+          }
+        }
+      }
+    },
     "None" : {
       "localizations" : {
         "zh-Hans" : {
@@ -597,6 +727,16 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "打开 claude.ai"
+          }
+        }
+      }
+    },
+    "Period" : {
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "时间范围"
           }
         }
       }
@@ -741,6 +881,26 @@
         }
       }
     },
+    "Stats" : {
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "统计"
+          }
+        }
+      }
+    },
+    "Stats are calculated from history and will be cleared too." : {
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "统计是按历史算的，会一起清空。"
+          }
+        }
+      }
+    },
     "The old key stops working right away. Update the address or header in your AI afterwards." : {
       "localizations" : {
         "zh-Hans" : {
@@ -781,6 +941,16 @@
         }
       }
     },
+    "Today" : {
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "今天"
+          }
+        }
+      }
+    },
     "URL" : {
       "localizations" : {
         "zh-Hans" : {
@@ -807,6 +977,16 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "版本"
+          }
+        }
+      }
+    },
+    "Websites for “%@” updated" : {
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "「%@」的网站已更新"
           }
         }
       }
