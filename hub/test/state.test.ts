@@ -87,6 +87,8 @@ test('lock：开始时间在未来时，推送写明几点开始', () => {
   const c = lock(EMPTY_STATE, { from: '2026-11-28T22:00:00+09:00', until: '2026-11-28T23:30:00+09:00' }, NOW, TZ);
   assert.deepEqual(c.push, { key: 'lock.scheduled', args: ['22:00', '23:30'] });
   assert.equal(isLocked(c.state, NOW), false);
+  // 记录带上开始时刻，手机统计锁定时长才不会从下指令那一刻算起；立刻生效的锁不带（见上面的用例）
+  assert.equal(c.log.from, at('2026-11-28T22:00:00+09:00').toISOString());
 });
 
 const DEFAULT = { id: '00000000-0000-4000-8000-000000000001', name: '默认' };

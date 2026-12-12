@@ -14,7 +14,7 @@ export type User = {
 };
 
 type UserRow = { id: string; state: string; device: string | null; last_seen_at: string | null };
-type LogRow = { at: string; kind: LogEntry['kind']; text: string; until: string | null };
+type LogRow = { at: string; kind: LogEntry['kind']; text: string; until: string | null; from_at: string | null };
 
 export const newKey = () => randomBytes(32).toString('base64url');
 // 只存钥匙的哈希，数据库泄露也拿不到能用的钥匙。钥匙本身是 256 位随机数，不需要加盐慢哈希。
@@ -44,6 +44,9 @@ export function openDb(path: string): DatabaseSync {
     CREATE INDEX IF NOT EXISTS log_user_at ON log (user_id, at);
     CREATE INDEX IF NOT EXISTS log_at ON log (at);
   `);
+  // 预约锁定的开始时刻是后加的列，旧库补上。
+  const logColumns = db.prepare('PRAGMA table_info(log)').all() as { name: string }[];
+  if (!logColumns.some((c) => c.name === 'from_at')) db.exec('ALTER TABLE log ADD COLUMN from_at TEXT');
   return db;
 }
 
@@ -111,16 +114,16 @@ export function resetAiKey(db: DatabaseSync, id: string): string {
 }
 
 export function addLog(db: DatabaseSync, userId: string, entry: LogEntry): void {
-  db.prepare('INSERT INTO log (user_id, at, kind, text, until) VALUES (?, ?, ?, ?, ?)')
-    .run(userId, entry.at, entry.kind, entry.text, entry.until ?? null);
+  db.prepare('INSERT INTO log (user_id, at, kind, text, until, from_at) VALUES (?, ?, ?, ?, ?, ?)')
+    .run(userId, entry.at, entry.kind, entry.text, entry.until ?? null, entry.from ?? null);
 }
 
 /** 最近 24 小时的记录，按时间升序。 */
 export function recentLog(db: DatabaseSync, userId: string, now: Date): LogEntry[] {
   const since = new Date(now.getTime() - 24 * 3600_000).toISOString();
-  const rows = db.prepare('SELECT at, kind, text, until FROM log WHERE user_id = ? AND at >= ? ORDER BY at, id')
+  const rows = db.prepare('SELECT at, kind, text, until, from_at FROM log WHERE user_id = ? AND at >= ? ORDER BY at, id')
     .all(userId, since) as LogRow[];
-  return rows.map(({ until, ...rest }) => (until ? { ...rest, until } : { ...rest }));
+  return rows.map(({ until, from_at, ...rest }) => ({ ...rest, ...(until && { until }), ...(from_at && { from: from_at }) }));
 }
 
 /**

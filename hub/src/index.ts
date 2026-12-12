@@ -104,7 +104,7 @@ export function createHub(db: DatabaseSync, apns: ApnsConfig) {
         allowedSites: state.presetSites?.[p.id] ?? null,
       })),
       phoneLastSeen: user.lastSeenAt ? show(user.lastSeenAt) : 'never',
-      recentLog: recentLog(db, userId, now).map((e) => ({ ...e, at: show(e.at), ...(e.until && { until: show(e.until) }) })),
+      recentLog: recentLog(db, userId, now).map((e) => ({ ...e, at: show(e.at), ...(e.until && { until: show(e.until) }), ...(e.from && { from: show(e.from) }) })),
     };
   }
 

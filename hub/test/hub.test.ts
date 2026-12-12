@@ -83,12 +83,14 @@ test('GET /api/state：格式和最近 24 小时记录（升序），手机钥�
   const now = Date.now();
   addLog(db, userId, { at: new Date(now - 25 * 3600_000).toISOString(), kind: 'report', text: 'too old' });
   addLog(db, userId, { at: new Date(now - 2 * 3600_000).toISOString(), kind: 'report', text: 'second' });
-  addLog(db, userId, { at: new Date(now - 3 * 3600_000).toISOString(), kind: 'lock', text: '', until: new Date(now).toISOString() });
+  addLog(db, userId, { at: new Date(now - 3 * 3600_000).toISOString(), kind: 'lock', text: '', until: new Date(now).toISOString(), from: new Date(now - 3600_000).toISOString() });
 
   const viaAi = await getState(hub, aiKey);
   assert.deepEqual(Object.keys(viaAi), ['version', 'lock', 'break', 'allowedSites', 'log']);
   assert.deepEqual(viaAi.log.map((e: any) => e.text), ['', 'second']);
   assert.equal('until' in viaAi.log[1], false);
+  assert.equal(viaAi.log[0].from, new Date(now - 3600_000).toISOString());
+  assert.equal('from' in viaAi.log[1], false);
   assert.equal((db.prepare('SELECT last_seen_at FROM users').get() as any).last_seen_at, null);
   assert.notEqual((db.prepare('SELECT last_ai_at FROM users').get() as any).last_ai_at, null);
 

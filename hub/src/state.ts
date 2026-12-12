@@ -40,6 +40,8 @@ export type LogEntry = {
   kind: 'report' | 'lock' | 'break' | 'end' | 'sites';
   text: string;
   until?: string;
+  /** 只有预约的锁定（开始时刻晚于 at）才带：手机按它统计锁了多久，没带就从 at 算起。 */
+  from?: string;
 };
 
 /** 推送文字：手机按 loc-key 查本地化模板，把 loc-args 填进去。 */
@@ -118,7 +120,7 @@ export function lock(
       break: null,
       ...(preset && { lastPreset: preset.id }),
     },
-    log: { at: now.toISOString(), kind: 'lock', text: note ?? '', ...untilIso },
+    log: { at: now.toISOString(), kind: 'lock', text: note ?? '', ...untilIso, ...(startsLater && { from: from.toISOString() }) },
     push: !until
       ? startsLater ? { key: 'lock.scheduled.indefinite', args: [start] } : { key: 'lock.indefinite', args: [] }
       : startsLater
