@@ -30,6 +30,11 @@ struct StatsView: View {
       case .year: (.month, 12)
       }
     }
+
+    /// 横轴日期的写法。系统默认写成「12月13日」，最右边的标签只有一根柱子宽，中文会被截成「12月1…」，所以按天、按周的写数字月日。
+    var axisLabel: Date.FormatStyle {
+      bucket.unit == .month ? .dateTime.month(.abbreviated) : .dateTime.month(.defaultDigits).day()
+    }
   }
 
   var body: some View {
@@ -75,6 +80,13 @@ struct StatsView: View {
             BarMark(
               x: .value("Date", bucket.start, unit: period.bucket.unit),
               y: .value("Hours", timeline.lockedTime(in: bucket) / 3600))
+          }
+          .chartXAxis {
+            AxisMarks { _ in
+              AxisGridLine()
+              AxisTick()
+              AxisValueLabel(format: period.axisLabel)
+            }
           }
           .frame(height: 200)
           .padding(.vertical, 8)
