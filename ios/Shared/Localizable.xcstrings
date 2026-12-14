@@ -951,6 +951,16 @@
         }
       }
     },
+    "This device has no allowed apps for this lock, so all apps are blocked." : {
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "这台设备还没给这次锁定用的预设选 App，所有 App 都打不开。"
+          }
+        }
+      }
+    },
     "This lock uses “%@”. It can't be changed until the lock ends." : {
       "localizations" : {
         "zh-Hans" : {

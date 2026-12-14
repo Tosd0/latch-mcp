@@ -15,8 +15,8 @@ settings:
     SWIFT_VERSION: "5.0"
     CODE_SIGN_STYLE: Automatic
     MARKETING_VERSION: "1.0.0"
-    # 只上 iPhone：上架后再去掉 iPad 支持会被 App Store 拒，反过来以后再加 iPad 没问题。
-    # XcodeGen 的 iOS 预设在每个 target 上都设了 "1,2"，所以每个 target 的 settings 里各写一遍 TARGETED_DEVICE_FAMILY。
+    # iPhone 和 iPad 都支持（同一个 Apple ID 的设备一起锁、一起解）。上架后再去掉 iPad 会被 App Store 拒，所以加上就不再拿掉。
+    # 每个 target 的 settings 里各写一遍 TARGETED_DEVICE_FAMILY，扩展和 App 要一致。
     CURRENT_PROJECT_VERSION: "3"
     SWIFT_EMIT_LOC_STRINGS: YES
     LOCALIZATION_PREFERS_STRING_CATALOGS: YES
@@ -46,6 +46,12 @@ targets:
         CFBundleShortVersionString: $(MARKETING_VERSION)
         CFBundleVersion: $(CURRENT_PROJECT_VERSION)
         UILaunchScreen: {}
+        # iPad 要支持全部四个方向才能分屏，App Store 校验也要求。
+        UISupportedInterfaceOrientations~ipad:
+          - UIInterfaceOrientationPortrait
+          - UIInterfaceOrientationPortraitUpsideDown
+          - UIInterfaceOrientationLandscapeLeft
+          - UIInterfaceOrientationLandscapeRight
         # 构建设置里的中枢地址；为空时代码里按官方地址处理。
         LatchHubURL: $(LATCH_HUB_URL)
         # 自动构建时传入 GitHub Actions 的 run id，本地构建为空。
@@ -61,7 +67,7 @@ targets:
     settings:
       base:
         PRODUCT_BUNDLE_IDENTIFIER: cc.yukine.latch
-        TARGETED_DEVICE_FAMILY: "1"
+        TARGETED_DEVICE_FAMILY: "1,2"
         ASSETCATALOG_COMPILER_APPICON_NAME: AppIcon
     postBuildScripts:
       # 开发版连局域网里的 http 中枢，需要放开 ATS 的局域网例外并带上本地网络权限说明；正式版不加。
@@ -101,7 +107,7 @@ targets:
     settings:
       base:
         PRODUCT_BUNDLE_IDENTIFIER: cc.yukine.latch.monitor
-        TARGETED_DEVICE_FAMILY: "1"
+        TARGETED_DEVICE_FAMILY: "1,2"
 
   LatchNotification:
     type: app-extension
@@ -126,7 +132,7 @@ targets:
     settings:
       base:
         PRODUCT_BUNDLE_IDENTIFIER: cc.yukine.latch.notification
-        TARGETED_DEVICE_FAMILY: "1"
+        TARGETED_DEVICE_FAMILY: "1,2"
 
   # 遮罩扩展：被挡住的 App 上显示几点解锁和文案。
   LatchShield:
@@ -152,7 +158,7 @@ targets:
     settings:
       base:
         PRODUCT_BUNDLE_IDENTIFIER: cc.yukine.latch.shield
-        TARGETED_DEVICE_FAMILY: "1"
+        TARGETED_DEVICE_FAMILY: "1,2"
 
   # App Store 截图用的 UI 测试，不进正式版。
   LatchScreenshots:
@@ -165,4 +171,4 @@ targets:
       base:
         PRODUCT_BUNDLE_IDENTIFIER: cc.yukine.latch.screenshots
         GENERATE_INFOPLIST_FILE: YES
-        TARGETED_DEVICE_FAMILY: "1"
+        TARGETED_DEVICE_FAMILY: "1,2"

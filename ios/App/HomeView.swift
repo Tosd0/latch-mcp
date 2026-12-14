@@ -9,7 +9,7 @@ struct HomeView: View {
       List {
         Section {
           TimelineView(.everyMinute) { context in
-            StatusView(state: model.state, now: context.date)
+            StatusView(state: model.state, now: context.date, noApps: model.lockPresetHasNoApps(at: context.date))
           }
           if let error = model.syncError {
             Text(verbatim: error).font(.footnote).foregroundStyle(.red)
@@ -30,12 +30,19 @@ struct HomeView: View {
 private struct StatusView: View {
   let state: LockState
   let now: Date
+  /// 这次锁定用的那组在这台设备上没选 App。
+  let noApps: Bool
 
   var body: some View {
     VStack(alignment: .leading, spacing: 4) {
       Text(verbatim: Format.phase(state, now: now)).font(.title2.bold())
       if let note = state.lock?.note, !note.isEmpty, state.phase(at: now) != .free {
         Text(verbatim: note).foregroundStyle(.secondary)
+      }
+      if noApps {
+        Label("This device has no allowed apps for this lock, so all apps are blocked.", systemImage: "exclamationmark.triangle.fill")
+          .font(.footnote)
+          .foregroundStyle(.orange)
       }
     }
     .padding(.vertical, 4)

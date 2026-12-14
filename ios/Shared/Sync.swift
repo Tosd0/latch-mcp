@@ -28,10 +28,14 @@ enum Sync {
       return
     }
     // `.all` 不作用于本 App 自己，所以不会把自己锁在外面。
-    let preset = AppGroup.loadPresets().preset(id: state.lock?.preset)
-    store.shield.applicationCategories = .all(except: preset.selection.applicationTokens)
+    // 这台设备上没有这组（别的设备新建、还没同步过来）时一个 App 都不放行，首页会提醒去选。
+    let presetID = state.lock?.preset
+    let preset = AppGroup.loadPresets().preset(id: presetID)
+    store.shield.applicationCategories = .all(except: preset?.selection.applicationTokens ?? [])
+    // 网站白名单存在中枢上，所有设备共用，按加锁时定下的 id 取，不需要本机有这组。
     // 放行 localhost：有些 App 内部加载本地网页，不放行就会打开了却用不了。
-    let sites = Set((state.sites(forPreset: preset.id.uuidString) + ["localhost"]).map { WebDomain(domain: $0) })
+    let siteKey = presetID ?? preset?.id.uuidString ?? ""
+    let sites = Set((state.sites(forPreset: siteKey) + ["localhost"]).map { WebDomain(domain: $0) })
     store.webContent.blockedByFilter = .all(except: sites)
   }
 

@@ -14,9 +14,26 @@ enum Hub {
   static var mcpURL: URL { baseURL.appending(path: "mcp") }
   static func mcpURL(aiKey: String) -> URL { mcpURL.appending(path: aiKey) }
 
-  struct Keys: Decodable {
+  struct Keys: Codable, Equatable {
     let appKey: String
     let aiKey: String
+  }
+
+  /// 中枢上的一组白名单预设：只有 id 和名字，App 令牌不出设备。
+  struct PresetName: Codable, Equatable {
+    let id: UUID
+    let name: String
+  }
+
+  /// 拉一次状态拿到的东西。
+  struct Pulled {
+    let state: LockState
+    /// 最近 24 小时的记录。
+    let log: [LogEntry]
+    /// 所有设备共用的预设名单；旧中枢不给，是空的。
+    let presets: [PresetName]
+    /// AI 用钥匙连过中枢没有；旧中枢不给，当作没有。
+    let aiConnected: Bool
   }
 
   /// 中枢不认识这把钥匙（比如 90 天不活跃被清掉）。中枢只在这种 404 上加 `latch-error: unknown-key`，
@@ -48,14 +65,23 @@ enum Hub {
     return try JSONDecoder().decode(Keys.self, from: data)
   }
 
-  /// 状态和最近 24 小时的记录。
-  static func fetchState(appKey: String) async throws -> (LockState, [LogEntry]) {
+  static func fetchState(appKey: String) async throws -> Pulled {
+    struct Extra: Decodable {
+      var presets: [PresetName]?
+      var aiConnected: Bool?
+    }
     let data = try await send(request("api/state", appKey: appKey), expect: 200)
-    return (try LockState.decode(data), try LogEntry.decodeLog(fromStateResponse: data))
+    let extra = try JSONDecoder().decode(Extra.self, from: data)
+    return Pulled(
+      state: try LockState.decode(data), log: try LogEntry.decodeLog(fromStateResponse: data),
+      presets: extra.presets ?? [], aiConnected: extra.aiConnected ?? false)
   }
 
-  /// 登记推送地址、手机当前时区和白名单预设（id 和名字），中枢据此推送、按本地时间显示，AI 加锁时按名字挑预设。
-  static func registerDevice(appKey: String, pushToken: String?, presets: Presets) async throws {
+  /// 登记这台设备（id、型号、推送地址、当前时区），中枢据此给每台设备推送、按本地时间显示。
+  /// presets 是本机改过、还没报上去的预设名单，AI 加锁时按名字挑；为 nil 时不动中枢上的名单。
+  static func registerDevice(
+    appKey: String, deviceID: String, model: String, pushToken: String?, presets: [PresetName]?
+  ) async throws {
     #if DEBUG
       let env = "sandbox"  // Xcode 直接装的开发版走 APNs 沙盒
     #else
@@ -66,9 +92,11 @@ enum Hub {
     var body: [String: Any] = [
       "env": env,
       "tz": TimeZone.current.identifier,
-      "presets": presets.items.map { ["id": $0.id.uuidString, "name": $0.name] },
+      "id": deviceID,
+      "model": model,
     ]
     body["pushToken"] = pushToken
+    body["presets"] = presets?.map { ["id": $0.id.uuidString, "name": $0.name] }
     req.httpBody = try JSONSerialization.data(withJSONObject: body)
     _ = try await send(req, expect: 204)
   }
