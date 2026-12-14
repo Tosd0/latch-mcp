@@ -51,8 +51,8 @@ private struct ChecklistSection: View {
       if model.isReady || Self.screenshotMode {
         Label("Ready", systemImage: "checkmark.circle.fill").foregroundStyle(.green)
       } else {
-        item("Allow Screen Time", done: model.screenTimeApproved) { await model.requestScreenTime() }
-        item("Allow Notifications", done: model.notificationsAllowed) { await model.requestNotifications() }
+        item("Screen Time Access", done: model.screenTimeApproved) { await model.requestScreenTime() }
+        item("Notifications", done: model.notificationsAllowed) { await model.requestNotifications() }
         item("Choose Allowed Apps", done: model.presets.items.contains { !$0.selection.applicationTokens.isEmpty }) {
           model.editPreset(model.presets.items[0].id)
         }
@@ -71,7 +71,12 @@ private struct ChecklistSection: View {
     Button {
       Task { await action() }
     } label: {
-      Label(title, systemImage: done ? "checkmark.circle.fill" : "circle")
+      // 这一行点下去会弹系统权限框；审核规定（5.1.1(iv)）按钮上只能写「继续」这类词，不能写「允许」。
+      LabeledContent {
+        if !done { Text("Continue") }
+      } label: {
+        Label(title, systemImage: done ? "checkmark.circle.fill" : "circle")
+      }
     }
     .disabled(done)
   }
