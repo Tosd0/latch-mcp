@@ -57,6 +57,10 @@ private struct ChecklistSection: View {
           model.editPreset(model.presets.items[0].id)
         }
       }
+    } footer: {
+      if !(model.isReady || Self.screenshotMode) {
+        Text("Latch uses Screen Time to block apps while your iPhone is locked, and notifications to receive lock commands from your AI.")
+      }
     }
   }
 

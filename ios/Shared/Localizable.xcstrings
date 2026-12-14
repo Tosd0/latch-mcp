@@ -521,6 +521,16 @@
         }
       }
     },
+    "Latch uses Screen Time to block apps while your iPhone is locked, and notifications to receive lock commands from your AI." : {
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Latch 用屏幕使用时间在锁定时屏蔽 App，用通知接收 AI 发来的加锁指令。"
+          }
+        }
+      }
+    },
     "Local build" : {
       "localizations" : {
         "zh-Hans" : {
