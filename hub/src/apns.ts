@@ -2,6 +2,7 @@
 // APNs 只收 HTTP/2，Node 自带的 fetch 只会 HTTP/1.1，所以用 node:http2 发。
 
 import http2 from 'node:http2';
+import net from 'node:net';
 import type { AppPreset, LogEntry, PushText, State } from './state.ts';
 
 export type ApnsConfig = {
@@ -18,6 +19,10 @@ export type Device = {
   tz: string;
   presets?: AppPreset[]; // 手机上的白名单预设；旧版 App 不传
 };
+
+// Node 建连接时给每个 IP 只留 250 毫秒，超时就换下一个，全都超时就算连接失败。
+// 国内机器到 Apple 的 TCP 握手本身要 200–280 毫秒，按默认值有一半的推送连不上，所以放宽到 3 秒。
+net.setDefaultAutoSelectFamilyAttemptTimeout(3000);
 
 // Apple 要求令牌 20–60 分钟刷新一次，签得太勤会被 429 拒绝，所以缓存 45 分钟。
 let cached: { jwt: string; iat: number; kid: string } | null = null;
@@ -44,7 +49,7 @@ export async function providerToken(
 }
 
 /** 发一个 HTTP/2 POST，返回状态码和响应体。 */
-function post(origin: string, path: string, headers: Record<string, string>, body: string): Promise<{ status: number; body: string }> {
+function post(origin: string, path: string, headers: Record<string, string>, body: string): Promise<{ status: number; body: string; ids: string }> {
   return new Promise((resolve, reject) => {
     // shortcut: 每次推送新开一条连接；推送量大到 Apple 嫌连接太频繁时，改成复用长连接。
     const client = http2.connect(origin);
@@ -52,12 +57,17 @@ function post(origin: string, path: string, headers: Record<string, string>, bod
     client.on('error', reject);
     const req = client.request({ ':method': 'POST', ':path': path, ...headers });
     let status = 0;
+    let ids = '';
     const chunks: Buffer[] = [];
-    req.on('response', (h) => { status = Number(h[':status']); });
+    req.on('response', (h) => {
+      status = Number(h[':status']);
+      // apns-unique-id 只有沙盒环境会回。
+      ids = [h['apns-id'], h['apns-unique-id']].filter(Boolean).join(' ');
+    });
     req.on('data', (c: Buffer) => chunks.push(c));
     req.on('end', () => {
       client.close();
-      resolve({ status, body: Buffer.concat(chunks).toString() });
+      resolve({ status, body: Buffer.concat(chunks).toString(), ids });
     });
     req.on('error', reject);
     req.end(body);
@@ -100,7 +110,11 @@ export async function pushState(
       state,
       log,
     }));
-    if (res.status === 200) return null;
+    if (res.status === 200) {
+      // APNs 收下不等于手机收到。记下通知编号，手机没收到时拿它到 Apple 的 Push Notifications Console 查这条的去向。
+      console.log(`APNs 200 ${device.env} ${res.ids}`);
+      return null;
+    }
     // 410 多半是开发版 / 正式版环境不匹配，只记日志，不删推送地址。
     console.error(`APNs ${res.status} ${res.body}`);
     return `APNs ${res.status} ${res.body}`;

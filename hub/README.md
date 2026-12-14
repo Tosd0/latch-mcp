@@ -49,6 +49,8 @@ systemctl daemon-reload && systemctl enable --now latch-hub
 
 数据库在 `/var/lib/latch/latch.db`，备份这一个文件即可。中枢每小时清理一次（启动时也跑一次）：删掉 24 小时前的记录，以及 90 天没联系过中枢的用户。
 
+推送成功时日志里有一行 `APNs 200 <环境> <通知编号>`。手机没收到通知时，拿编号到 Apple 的 Push Notifications Console 查这条通知的去向。服务器在国内时，到 Apple 推送服务的连接握手要 200–280 毫秒，比 Node 默认给每个 IP 留的 250 毫秒还长，所以中枢把这个等待时间放宽到 3 秒。
+
 注册限流按 IP 计数。只有请求来自本机（也就是经过 Caddy）时，中枢才信 `X-Forwarded-For` 里的地址；有人绕过 Caddy 直连端口时按他的真实地址算。
 
 ## 配置

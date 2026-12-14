@@ -1,10 +1,15 @@
 import assert from 'node:assert/strict';
+import net from 'node:net';
 import { test } from 'node:test';
 import { providerToken, pushState } from '../src/apns.ts';
 import { EMPTY_STATE } from '../src/state.ts';
 import { apnsStub, testKeyPair } from './helpers.ts';
 
 const fromBase64url = (s: string) => Uint8Array.from(atob(s.replace(/-/g, '+').replace(/_/g, '/')), (c) => c.charCodeAt(0));
+
+test('连 APNs 时每个 IP 至少等 1 秒：国内到 Apple 握手要 200–280 毫秒，Node 默认的 250 毫秒会让推送连不上', () => {
+  assert.ok(net.getDefaultAutoSelectFamilyAttemptTimeout() >= 1000);
+});
 
 test('providerToken：签出的 ES256 JWT 能用对应公钥验证，并带上 kid / iss', async () => {
   const { pem, publicKey } = await testKeyPair();
