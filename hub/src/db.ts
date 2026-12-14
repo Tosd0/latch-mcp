@@ -1,19 +1,31 @@
-// SQLite 存储：每个用户一行（状态和设备存成 JSON），另有一张记录表。
+// SQLite 存储：每个用户一行（状态、设备列表、白名单预设存成 JSON），另有一张记录表。
 // node:sqlite 是同步 API，一个事务里的读-改-写不会被别的请求插进来。
 
 import { createHash, randomBytes, randomUUID } from 'node:crypto';
 import { DatabaseSync } from 'node:sqlite';
 import type { Device } from './apns.ts';
-import { EMPTY_STATE, type LogEntry, type State } from './state.ts';
+import { type AppPreset, EMPTY_STATE, type LogEntry, type State } from './state.ts';
 
 export type User = {
   id: string;
   state: State;
-  device: Device | null;
+  /** 同一个用户的所有设备，最近登记的在前。 */
+  devices: Device[];
+  /** 白名单预设的 id 和名字，所有设备共用一份，以最后报上来的为准。 */
+  presets: AppPreset[];
   lastSeenAt: string | null;
+  /** AI 用钥匙联系过中枢没有。 */
+  aiConnected: boolean;
 };
 
-type UserRow = { id: string; state: string; device: string | null; last_seen_at: string | null };
+type UserRow = {
+  id: string; state: string; device: string | null; devices: string | null; presets: string | null;
+  last_seen_at: string | null; last_ai_at: string | null;
+};
+// 只支持一台设备时存在 device 列里的单个对象，预设挂在它上面。设备列表和预设另存新列、不改 device 列，
+// 这样中枢退回旧版时还能读到那一台设备照常推送。
+type LegacyDevice = Device & { presets?: AppPreset[] };
+const USER_COLUMNS = 'id, state, device, devices, presets, last_seen_at, last_ai_at';
 type LogRow = { at: string; kind: LogEntry['kind']; text: string; until: string | null; from_at: string | null };
 
 export const newKey = () => randomBytes(32).toString('base64url');
@@ -44,9 +56,13 @@ export function openDb(path: string): DatabaseSync {
     CREATE INDEX IF NOT EXISTS log_user_at ON log (user_id, at);
     CREATE INDEX IF NOT EXISTS log_at ON log (at);
   `);
-  // 预约锁定的开始时刻是后加的列，旧库补上。
+  // 预约锁定的开始时刻、设备列表、共用的白名单预设是后加的列，旧库补上。
   const logColumns = db.prepare('PRAGMA table_info(log)').all() as { name: string }[];
   if (!logColumns.some((c) => c.name === 'from_at')) db.exec('ALTER TABLE log ADD COLUMN from_at TEXT');
+  const userColumns = db.prepare('PRAGMA table_info(users)').all() as { name: string }[];
+  for (const column of ['devices', 'presets']) {
+    if (!userColumns.some((c) => c.name === column)) db.exec(`ALTER TABLE users ADD COLUMN ${column} TEXT`);
+  }
   return db;
 }
 
@@ -72,24 +88,28 @@ export function createUser(db: DatabaseSync, now: Date): { appKey: string; aiKey
 }
 
 function toUser(row: UserRow): User {
+  const legacy = row.device ? (JSON.parse(row.device) as LegacyDevice) : null;
+  const { presets: legacyPresets, ...legacyDevice } = legacy ?? {};
   return {
     id: row.id,
     state: JSON.parse(row.state) as State,
-    device: row.device ? (JSON.parse(row.device) as Device) : null,
+    devices: row.devices ? (JSON.parse(row.devices) as Device[]) : legacy ? [legacyDevice as Device] : [],
+    presets: row.presets ? (JSON.parse(row.presets) as AppPreset[]) : (legacyPresets ?? []),
     lastSeenAt: row.last_seen_at,
+    aiConnected: row.last_ai_at !== null,
   };
 }
 
 /** 按钥匙找用户，同时告诉调用方这是手机钥匙还是 AI 钥匙。 */
 export function findByKey(db: DatabaseSync, key: string): { user: User; role: 'app' | 'ai' } | null {
   const hash = hashKey(key);
-  const row = db.prepare('SELECT id, state, device, last_seen_at, app_key_hash = ? AS is_app FROM users WHERE app_key_hash = ? OR ai_key_hash = ?')
+  const row = db.prepare(`SELECT ${USER_COLUMNS}, app_key_hash = ? AS is_app FROM users WHERE app_key_hash = ? OR ai_key_hash = ?`)
     .get(hash, hash, hash) as (UserRow & { is_app: number }) | undefined;
   return row ? { user: toUser(row), role: row.is_app ? 'app' : 'ai' } : null;
 }
 
 export function getUser(db: DatabaseSync, id: string): User | null {
-  const row = db.prepare('SELECT id, state, device, last_seen_at FROM users WHERE id = ?').get(id) as UserRow | undefined;
+  const row = db.prepare(`SELECT ${USER_COLUMNS} FROM users WHERE id = ?`).get(id) as UserRow | undefined;
   return row ? toUser(row) : null;
 }
 
@@ -103,8 +123,12 @@ export function saveState(db: DatabaseSync, id: string, state: State): void {
   db.prepare('UPDATE users SET state = ? WHERE id = ?').run(JSON.stringify(state), id);
 }
 
-export function saveDevice(db: DatabaseSync, id: string, device: Device): void {
-  db.prepare('UPDATE users SET device = ? WHERE id = ?').run(JSON.stringify(device), id);
+export function saveDevices(db: DatabaseSync, id: string, devices: Device[]): void {
+  db.prepare('UPDATE users SET devices = ? WHERE id = ?').run(JSON.stringify(devices), id);
+}
+
+export function savePresets(db: DatabaseSync, id: string, presets: AppPreset[]): void {
+  db.prepare('UPDATE users SET presets = ? WHERE id = ?').run(JSON.stringify(presets), id);
 }
 
 export function resetAiKey(db: DatabaseSync, id: string): string {

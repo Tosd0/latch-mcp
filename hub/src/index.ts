@@ -6,7 +6,7 @@ import type { DatabaseSync } from 'node:sqlite';
 import * as z from 'zod/v4';
 import { type ApnsConfig, type Device, pushState } from './apns.ts';
 import {
-  addLog, cleanup, createUser, findByKey, getUser, recentLog, resetAiKey, saveDevice, saveState, touch, transaction,
+  addLog, cleanup, createUser, findByKey, getUser, recentLog, resetAiKey, saveDevices, savePresets, saveState, touch, transaction,
 } from './db.ts';
 import { PRIVACY_HTML } from './privacy.ts';
 import {
@@ -28,6 +28,10 @@ const INSTRUCTIONS = `This server controls whether the user's iPhone is locked. 
 
 const REGISTER_LIMIT = 10; // 同一 IP 每小时最多注册几次
 const HOUR = 3600_000;
+// 一个用户最多记几台设备，超出时丢掉最久没登记过的。
+// shortcut: 删掉 App 的设备要等被挤出去才不再推送，期间 AI 会看到它推送失败；设备多到这成了问题时，改成按 APNs 的 Unregistered 回应删掉它。
+const MAX_DEVICES = 10;
+const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
 const notFound = () => new Response('Not found', { status: 404 });
 // 手机接口带了钥匙但查无此人（比如 90 天不活跃被清掉）时加这个头，App 只认它才重新注册；
@@ -42,10 +46,13 @@ const reply = (text: string, isError = false) => ({ content: [{ type: 'text' as 
 function validPresets(p: unknown): p is AppPreset[] {
   if (!Array.isArray(p) || p.length > MAX_PRESETS) return false;
   const ok = p.every((x) =>
-    typeof x?.id === 'string' && /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(x.id) &&
+    typeof x?.id === 'string' && UUID.test(x.id) &&
     typeof x.name === 'string' && x.name !== '' && x.name.trim() === x.name && [...x.name].length <= MAX_PRESET_NAME);
   return ok && new Set(p.map((x) => x.id)).size === p.length && new Set(p.map((x) => x.name)).size === p.length;
 }
+
+/** 时区跟最近登记的那台设备走，还没登记过按 UTC。 */
+const timeZone = (devices: Device[]) => devices[0]?.tz ?? 'UTC';
 
 function bearer(req: Request): string | null {
   return /^Bearer (\S+)$/i.exec(req.headers.get('authorization') ?? '')?.[1] ?? null;
@@ -54,29 +61,37 @@ function bearer(req: Request): string | null {
 export function createHub(db: DatabaseSync, apns: ApnsConfig) {
   // ---- MCP 工具 ----
 
-  async function applyChange(userId: string, make: (s: State, now: Date, tz: string, device: Device | null) => Change) {
+  async function applyChange(userId: string, make: (s: State, now: Date, tz: string, presets: AppPreset[]) => Change) {
     const now = new Date();
-    let result: { change: Change; device: Device | null };
+    let result: { change: Change; devices: Device[] };
     try {
       result = transaction(db, () => {
         const user = getUser(db, userId)!;
-        const change = make(user.state, now, user.device?.tz ?? 'UTC', user.device);
+        const change = make(user.state, now, timeZone(user.devices), user.presets);
         checkPushSize(change);
         saveState(db, userId, change.state);
         addLog(db, userId, change.log);
-        return { change, device: user.device };
+        return { change, devices: user.devices };
       });
     } catch (e) {
       if (e instanceof InputError) return reply(e.message, true);
       throw e;
     }
-    const { change, device } = result;
-    const pushError = await pushState(apns, device, change.push, change.state, change.log);
-    return reply(
-      pushError
-        ? `${change.summary}. Push to the phone failed (${pushError}); the phone will sync the next time the app is opened.`
-        : `${change.summary}. Pushed to the phone.`,
-    );
+    const { change, devices } = result;
+    return reply(`${change.summary}. ${await pushAll(devices, change)}`);
+  }
+
+  /** 每台设备发同一条推送，一起锁、一起解。返回给 AI 看的推送结果。 */
+  async function pushAll(devices: Device[], change: Change): Promise<string> {
+    if (devices.length <= 1) {
+      const error = await pushState(apns, devices[0] ?? null, change.push, change.state, change.log);
+      return error ? `Push to the phone failed (${error}); the phone will sync the next time the app is opened.` : 'Pushed to the phone.';
+    }
+    const errors = await Promise.all(devices.map((d) => pushState(apns, d, change.push, change.state, change.log)));
+    const failed = devices.flatMap((d, i) => (errors[i] ? [`${d.model ?? 'a device'} (${errors[i]})`] : []));
+    return failed.length
+      ? `Push failed on ${failed.join('; ')}; it will sync the next time the app is opened there. The other devices got it.`
+      : `Pushed to all ${devices.length} devices.`;
   }
 
   function status(userId: string) {
@@ -84,8 +99,8 @@ export function createHub(db: DatabaseSync, apns: ApnsConfig) {
     const { state } = user;
     const now = new Date();
     const t = now.getTime();
-    const tz = user.device?.tz ?? 'UTC';
-    const presets = user.device?.presets ?? [];
+    const tz = timeZone(user.devices);
+    const { presets } = user;
     const show = (iso: string) => localIso(new Date(iso), tz);
     return {
       now: localIso(now, tz),
@@ -134,7 +149,7 @@ export function createHub(db: DatabaseSync, apns: ApnsConfig) {
           preset: z.string().max(MAX_PRESET_NAME * 2).optional().describe('Which set of allowed apps to use during this lock: one of appPresets from get_status. Omit to use the preset marked isDefault in get_status (the one used by the previous lock, or the first one).'),
         }),
       },
-      async (args) => applyChange(userId, (s, now, tz, device) => lock(s, args, now, tz, device?.presets)),
+      async (args) => applyChange(userId, (s, now, tz, presets) => lock(s, args, now, tz, presets)),
     );
 
     server.registerTool(
@@ -180,7 +195,7 @@ export function createHub(db: DatabaseSync, apns: ApnsConfig) {
           preset: z.string().max(MAX_PRESET_NAME * 2).optional().describe('Name of the app preset whose list to set, one of appPresets from get_status. Omit to set the general allowedSites'),
         }),
       },
-      async (args) => applyChange(userId, (s, now, _tz, device) => setAllowedSites(s, args, now, device?.presets)),
+      async (args) => applyChange(userId, (s, now, _tz, presets) => setAllowedSites(s, args, now, presets)),
     );
 
     return server;
@@ -208,19 +223,27 @@ export function createHub(db: DatabaseSync, apns: ApnsConfig) {
   }
 
   async function postDevice(req: Request, userId: string): Promise<Response> {
-    const body = (await req.json().catch(() => null)) as Partial<Device> | null;
-    const pushToken = body?.pushToken;
-    const presets = body?.presets as unknown;
+    const body = (await req.json().catch(() => null)) as (Partial<Device> & { presets?: unknown }) | null;
+    const { id, model, pushToken, presets } = body ?? {};
     if (
       !body ||
       (body.env !== 'sandbox' && body.env !== 'production') ||
       typeof body.tz !== 'string' || !isValidTimeZone(body.tz) ||
+      (id !== undefined && (typeof id !== 'string' || !UUID.test(id))) ||
+      (model !== undefined && (typeof model !== 'string' || model === '' || [...model].length > 30)) ||
       (pushToken !== undefined && (typeof pushToken !== 'string' || !/^[0-9a-f]{32,256}$/i.test(pushToken))) ||
       (presets !== undefined && !validPresets(presets))
     ) {
       return new Response('Bad request', { status: 400 });
     }
-    saveDevice(db, userId, { pushToken, env: body.env, tz: body.tz, presets });
+    transaction(db, () => {
+      // 同一台设备再登记时替换旧的那条：按设备 id 认（旧版 App 不带 id，就替换同样不带 id 的那条），
+      // 推送地址相同的也算同一台（旧版升级后第一次带上 id）。
+      const others = getUser(db, userId)!.devices
+        .filter((d) => d.id !== id && !(pushToken && d.pushToken === pushToken));
+      saveDevices(db, userId, [{ id, model, pushToken, env: body.env!, tz: body.tz! }, ...others].slice(0, MAX_DEVICES));
+      if (presets !== undefined) savePresets(db, userId, presets);
+    });
     return new Response(null, { status: 204 });
   }
 
@@ -247,7 +270,10 @@ export function createHub(db: DatabaseSync, apns: ApnsConfig) {
       const found = key ? findByKey(db, key) : null;
       if (found && method === 'GET' && pathname === '/api/state') {
         touch(db, found.user.id, found.role, new Date());
-        return Response.json({ ...found.user.state, log: recentLog(db, found.user.id, new Date()) });
+        const { user } = found;
+        const body = { ...user.state, log: recentLog(db, user.id, new Date()) };
+        // 手机额外拿到共用的预设名单（别的设备改过的名字和新建的组），以及 AI 连没连过（决定要不要把钥匙放进 iCloud 钥匙串）。
+        return Response.json(found.role === 'app' ? { ...body, presets: user.presets, aiConnected: user.aiConnected } : body);
       }
       // 下面两个只认手机钥匙：AI 钥匙会被复制到各种客户端里，泄露了也不能改推送地址或换钥匙。
       if (found?.role === 'app' && method === 'POST' && pathname === '/api/device') {

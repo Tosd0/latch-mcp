@@ -172,7 +172,7 @@ test('MCP 加锁：写状态和记录，推送带 loc-key、完整状态和这�
   assert.equal(push.body.aps.alert['loc-key'], 'lock.minutes');
   assert.equal(push.body.aps.alert['loc-args'][0], '45');
   assert.match(push.body.aps.alert['loc-args'][1], /^(\d\d-\d\d )?\d\d:\d\d$/);
-  const { log, ...rest } = state;
+  const { log, presets, aiConnected, ...rest } = state;
   assert.deepEqual(push.body.state, rest);
   assert.deepEqual(push.body.log, { ...log[0], text: 'write the report' });
   assert.equal('device' in push.body.state, false);
@@ -252,6 +252,96 @@ test('白名单预设：手机登记的预设出现在 get_status 里，加锁�
   status = JSON.parse((await callTool(hub, aiKey, 'get_status')).text);
   assert.deepEqual(status.appPresets[1], { name: '复习', isDefault: true, allowedSites: ['ucd.ie'] });
   assert.equal(status.lock.preset, '复习');
+});
+
+const IPHONE = '00000000-0000-4000-8000-0000000000a1';
+const IPAD = '00000000-0000-4000-8000-0000000000a2';
+
+test('多台设备：每台都收到推送，某台失败时说明是哪台；同一台再登记只替换不重复', async () => {
+  const { hub } = newHub();
+  const { appKey, aiKey } = await register(hub);
+  await postDevice(hub, appKey, { id: IPHONE, model: 'iPhone', pushToken: 'aa'.repeat(32), env: 'sandbox', tz: 'UTC' });
+  await postDevice(hub, appKey, { id: IPAD, model: 'iPad', pushToken: 'bb'.repeat(32), env: 'sandbox', tz: 'Asia/Tokyo' });
+  // iPhone 拿到了新推送地址：替换原来那条，不多出一台
+  await postDevice(hub, appKey, { id: IPHONE, model: 'iPhone', pushToken: 'cc'.repeat(32), env: 'sandbox', tz: 'Asia/Shanghai' });
+  stub.received.length = 0;
+
+  const r = await callTool(hub, aiKey, 'lock', { minutes: 30 });
+  assert.match(r.text, /Pushed to all 2 devices/);
+  assert.deepEqual(stub.received.map((p) => p.headers[':path']).sort(), [`/3/device/${'bb'.repeat(32)}`, `/3/device/${'cc'.repeat(32)}`]);
+  // 时区跟最近登记的那台走
+  assert.equal(JSON.parse((await callTool(hub, aiKey, 'get_status')).text).timeZone, 'Asia/Shanghai');
+
+  stub.status = 400;
+  try {
+    const failed = await callTool(hub, aiKey, 'end_lock', { reason: '测试' });
+    assert.match(failed.text, /Push failed on iPhone \(APNs 400.*\); iPad \(APNs 400/);
+  } finally {
+    stub.status = 200;
+  }
+});
+
+test('多台设备：旧版 App 不带设备 id，升级后带着同一个推送地址登记，替换掉旧的那条', async () => {
+  const { db, hub } = newHub();
+  const { appKey, aiKey } = await register(hub);
+  await postDevice(hub, appKey, { pushToken: TOKEN, env: 'sandbox', tz: 'UTC' });
+  await postDevice(hub, appKey, { pushToken: TOKEN, env: 'sandbox', tz: 'UTC' });
+  await postDevice(hub, appKey, { id: IPHONE, model: 'iPhone', pushToken: TOKEN, env: 'sandbox', tz: 'UTC' });
+  const devices = JSON.parse((db.prepare('SELECT devices FROM users').get() as { devices: string }).devices);
+  assert.deepEqual(devices, [{ id: IPHONE, model: 'iPhone', pushToken: TOKEN, env: 'sandbox', tz: 'UTC' }]);
+  stub.received.length = 0;
+  assert.match((await callTool(hub, aiKey, 'lock', { minutes: 30 })).text, /Pushed to the phone/);
+  assert.equal(stub.received.length, 1);
+});
+
+test('多台设备：只存单台设备的旧数据照常读出，设备和预设都还在', async () => {
+  const { db, hub } = newHub();
+  const { appKey, aiKey } = await register(hub);
+  db.prepare('UPDATE users SET device = ?').run(JSON.stringify({ pushToken: TOKEN, env: 'sandbox', tz: 'Asia/Tokyo', presets: [DEFAULT, STUDY] }));
+  const status = JSON.parse((await callTool(hub, aiKey, 'get_status')).text);
+  assert.equal(status.timeZone, 'Asia/Tokyo');
+  assert.deepEqual(status.appPresets.map((p: any) => p.name), ['默认', '学习']);
+  stub.received.length = 0;
+  await callTool(hub, aiKey, 'lock', { minutes: 30, preset: '学习' });
+  assert.equal(stub.received[0].headers[':path'], `/3/device/${TOKEN}`);
+  assert.deepEqual((await getState(hub, appKey)).presets, [DEFAULT, STUDY]);
+
+  // 新设备登记写进新列，旧列原样留着：中枢退回旧版时还能给原来那台推送
+  await postDevice(hub, appKey, { id: IPAD, model: 'iPad', pushToken: 'bb'.repeat(32), env: 'sandbox', tz: 'UTC' });
+  assert.equal(JSON.parse((db.prepare('SELECT device FROM users').get() as { device: string }).device).pushToken, TOKEN);
+  assert.equal(JSON.parse((await callTool(hub, aiKey, 'get_status')).text).timeZone, 'UTC');
+});
+
+test('预设名单所有设备共用：哪台报上来就以哪台为准，手机拉状态时拿得到；AI 钥匙拉状态不带这些', async () => {
+  const { hub } = newHub();
+  const { appKey, aiKey } = await register(hub);
+  let state = await getState(hub, appKey);
+  assert.deepEqual(state.presets, []);
+  assert.equal(state.aiConnected, false);
+
+  await postDevice(hub, appKey, { id: IPHONE, env: 'sandbox', tz: 'UTC', presets: [DEFAULT, STUDY] });
+  // 不带预设的登记不动名单
+  await postDevice(hub, appKey, { id: IPAD, env: 'sandbox', tz: 'UTC' });
+  assert.deepEqual((await getState(hub, appKey)).presets, [DEFAULT, STUDY]);
+  await postDevice(hub, appKey, { id: IPAD, env: 'sandbox', tz: 'UTC', presets: [{ ...STUDY, name: '复习' }] });
+  assert.deepEqual(JSON.parse((await callTool(hub, aiKey, 'get_status')).text).appPresets.map((p: any) => p.name), ['复习']);
+
+  state = await getState(hub, appKey);
+  assert.deepEqual(state.presets, [{ ...STUDY, name: '复习' }]);
+  assert.equal(state.aiConnected, true);
+  const viaAi = await getState(hub, aiKey);
+  assert.equal('presets' in viaAi || 'aiConnected' in viaAi, false);
+});
+
+test('POST /api/device：设备 id 必须是 UUID，型号是 1–30 个字符的字符串', async () => {
+  const { hub } = newHub();
+  const { appKey } = await register(hub);
+  const post = (extra: object) => postDevice(hub, appKey, { env: 'sandbox', tz: 'UTC', ...extra });
+  assert.equal((await post({ id: 'nope' })).status, 400);
+  assert.equal((await post({ id: 1 })).status, 400);
+  assert.equal((await post({ model: '' })).status, 400);
+  assert.equal((await post({ model: 'x'.repeat(31) })).status, 400);
+  assert.equal((await post({ id: IPAD, model: 'iPad' })).status, 204);
 });
 
 test('POST /api/device：白名单预设的个数、id、名字长度、空白和重复都要校验', async () => {

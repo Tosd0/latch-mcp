@@ -3,7 +3,7 @@
 
 import http2 from 'node:http2';
 import net from 'node:net';
-import type { AppPreset, LogEntry, PushText, State } from './state.ts';
+import type { LogEntry, PushText, State } from './state.ts';
 
 export type ApnsConfig = {
   APNS_KEY?: string; // .p8 文件的完整内容
@@ -14,10 +14,11 @@ export type ApnsConfig = {
 };
 
 export type Device = {
+  id?: string; // App 生成的设备 id（UUID），同一台设备重复登记时按它替换；旧版 App 不传
+  model?: string; // iPhone / iPad，推送失败时告诉 AI 是哪台
   pushToken?: string;
   env: 'sandbox' | 'production';
   tz: string;
-  presets?: AppPreset[]; // 手机上的白名单预设；旧版 App 不传
 };
 
 // Node 建连接时给每个 IP 只留 250 毫秒，超时就换下一个，全都超时就算连接失败。
