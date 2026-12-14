@@ -5,7 +5,7 @@
 | 目录 | 是什么 |
 |---|---|
 | `hub/` | 中枢：MCP 服务、手机接口、推送 |
-| `ios/` | iPhone App 和它的扩展 |
+| `ios/` | iPhone / iPad App 和它的扩展 |
 
 ## 文档
 
