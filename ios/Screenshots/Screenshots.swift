@@ -56,11 +56,12 @@ final class Screenshots: XCTestCase {
     sleep(4)
     try shot("1-home")
 
-    app.tabBars.buttons[t("History", "历史")].tap()
+    // iPad 的标签栏在顶部，app.tabBars 找不到它，所以直接按按钮名找
+    app.buttons[t("History", "历史")].firstMatch.tap()
     sleep(2)
     try shot("2-history")
 
-    app.tabBars.buttons[t("Home", "首页")].tap()
+    app.buttons[t("Home", "首页")].firstMatch.tap()
     app.buttons[t("How to Connect claude.ai", "如何连接 claude.ai")].tap()
     sleep(2)
     try shot("3-guide")
