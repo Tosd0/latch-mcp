@@ -9,7 +9,7 @@ struct HomeView: View {
       List {
         Section {
           TimelineView(.everyMinute) { context in
-            StatusView(state: model.state, now: context.date, noApps: model.lockPresetHasNoApps(at: context.date))
+            StatusView(state: model.state, now: context.date, noApps: !screenshotMode && model.lockPresetHasNoApps(at: context.date))
           }
           if let error = model.syncError {
             Text(verbatim: error).font(.footnote).foregroundStyle(.red)
@@ -26,6 +26,14 @@ struct HomeView: View {
     }
   }
 }
+
+/// 截 App Store 图时模拟器拿不到屏幕时间授权（要输设备密码），也没法选 App。
+/// 开发版加启动参数 -LatchScreenshots：准备清单直接显示「已就绪」，也不提示这次锁定的预设没选 App。
+#if DEBUG
+private let screenshotMode = ProcessInfo.processInfo.arguments.contains("-LatchScreenshots")
+#else
+private let screenshotMode = false
+#endif
 
 private struct StatusView: View {
   let state: LockState
@@ -55,7 +63,7 @@ private struct ChecklistSection: View {
 
   var body: some View {
     Section {
-      if model.isReady || Self.screenshotMode {
+      if model.isReady || screenshotMode {
         Label("Ready", systemImage: "checkmark.circle.fill").foregroundStyle(.green)
       } else {
         item("Screen Time Access", done: model.screenTimeApproved) { await model.requestScreenTime() }
@@ -65,18 +73,11 @@ private struct ChecklistSection: View {
         }
       }
     } footer: {
-      if !(model.isReady || Self.screenshotMode) {
+      if !(model.isReady || screenshotMode) {
         Text("Latch uses Screen Time to block apps while your iPhone is locked, and notifications to receive lock commands from your AI.")
       }
     }
   }
-
-  /// 截 App Store 图时模拟器拿不到屏幕时间授权（要输设备密码），开发版加启动参数 -LatchScreenshots 直接显示「已就绪」。
-  #if DEBUG
-  private static let screenshotMode = ProcessInfo.processInfo.arguments.contains("-LatchScreenshots")
-  #else
-  private static let screenshotMode = false
-  #endif
 
   private func item(_ title: LocalizedStringKey, done: Bool, action: @escaping () async -> Void) -> some View {
     Button {
